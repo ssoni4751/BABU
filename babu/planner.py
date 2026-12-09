@@ -27,7 +27,11 @@ try:
         derive_authorized_actions,
         get_allowed_boundaries,
     )
-    from .gateway import is_system_aware_query
+    from .gateway import (
+        has_multiple_tasks_or_requests,
+        is_fast_deterministic_pa_faq,
+        is_system_aware_query,
+    )
 except ImportError:
     from task_engine import TaskDTO, GoalGraph, TaskState, validate_dag
     from capability_registry import (
@@ -37,7 +41,11 @@ except ImportError:
         derive_authorized_actions,
         get_allowed_boundaries,
     )
-    from gateway import is_system_aware_query
+    from gateway import (
+        has_multiple_tasks_or_requests,
+        is_fast_deterministic_pa_faq,
+        is_system_aware_query,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -548,6 +556,28 @@ def classify_intent(query: str, history_text: str = "", model_name: str = "opena
             surface="SYSTEM",
             planning_required=False,
             demand_domains={"USER"},
+            execution_shape="CLASS_A",
+        )
+
+    # 1a. Exact deterministic PA FAQ / capability / health / identity fast-track (0 LLM tokens)
+    if is_fast_deterministic_pa_faq(query) and not has_multiple_tasks_or_requests(query):
+        print("[INTENT CLASSIFIER] Fast-track classification: DETERMINISTIC_SYSTEM_FAQ", flush=True)
+        return IntentPacket(
+            allowed_departments=["pa"],
+            allowed_actions=[],
+            execution_mode="READ_ONLY",
+            confidence=1.0,
+            tokens={"prompt": 0, "completion": 0, "total": 0},
+            model="rules_engine",
+            query_category="SYSTEM_INFORMATION",
+            system_query=True,
+            topology_source="INTERNAL",
+            topology_mode="LOOKUP",
+            mutation_type="NONE",
+            domain="SYSTEM",
+            surface="SYSTEM",
+            planning_required=False,
+            demand_domains={"SYSTEM"},
             execution_shape="CLASS_A",
         )
 

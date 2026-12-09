@@ -264,4 +264,36 @@ def test_capabilities_inquiry_short_circuit_and_cache_bypass(monkeypatch):
     assert plan_res["goal_graph"]["planner_status"] != "CACHE_MATCH"
 
 
+def test_deterministic_faq_fast_track_skips_llm_and_planner():
+    import babu.graph as graph_mod
+    from babu.planner import classify_intent
+
+    for query in ("System health", "Who are you?", "What are your capabilities"):
+        packet = classify_intent(query)
+        assert packet.model == "rules_engine"
+        assert packet.tokens["total"] == 0
+        assert packet.query_category == "SYSTEM_INFORMATION"
+        assert packet.allowed_departments == ["pa"]
+
+        route = graph_mod.route_after_router(
+            {
+                "detected_action": None,
+                "pending_action_notice": "",
+                "user_query": query,
+                "routing_metadata": {"intent_packet": packet.to_dict()},
+            }
+        )
+        assert route == "pa"
+
+    multi_route = graph_mod.route_after_router(
+        {
+            "detected_action": None,
+            "pending_action_notice": "",
+            "user_query": "Check system health and send an email to alice@example.com",
+            "routing_metadata": {"intent_packet": {"topology_mode": "ACTION", "allowed_actions": ["send_email"]}},
+        }
+    )
+    assert multi_route == "plan"
+
+
 

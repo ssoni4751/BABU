@@ -37,6 +37,7 @@ try:
         is_pure_greeting,
         is_deterministic_faq_query,
         is_capability_inquiry,
+        is_fast_deterministic_pa_faq,
         get_live_capabilities_summary,
         is_simple_query,
         requires_workspace_access,
@@ -75,6 +76,7 @@ except ImportError:
         is_pure_greeting,
         is_deterministic_faq_query,
         is_capability_inquiry,
+        is_fast_deterministic_pa_faq,
         get_live_capabilities_summary,
         is_simple_query,
         requires_workspace_access,
@@ -135,8 +137,8 @@ def route_after_router(state: BabuState) -> str:
         print(f"[ROUTE AFTER ROUTER] ADR-101 Fast-Track CHITCHAT detected for query: '{query}'. Short-circuiting directly to PA node.", flush=True)
         return "pa"
 
-    if is_capability_inquiry(query) and not has_multiple_tasks_or_requests(query, intent_packet_dict):
-        print(f"[ROUTE AFTER ROUTER] Deterministic capability inquiry detected for query: '{query}'. Routing directly to PA node.", flush=True)
+    if is_fast_deterministic_pa_faq(query) and not has_multiple_tasks_or_requests(query, intent_packet_dict):
+        print(f"[ROUTE AFTER ROUTER] Deterministic FAQ/capability fast-track for query: '{query}'. Routing directly to PA node.", flush=True)
         return "pa"
 
     return "plan"

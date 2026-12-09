@@ -121,6 +121,41 @@ def get_live_capabilities_summary() -> str:
 
     return "\n".join(lines).strip()
 
+_FAST_PA_FAQ_KEYWORDS = (
+    # Time
+    "current time", "time in ist", "time here in ist", "what is the time", "what time is it",
+    # Age / DOB
+    "how old are you", "how old you are", "your age", "what is your age",
+    "date of birth", "dob of babu", "babu birth", "babu creation",
+    # Temporal activity summary
+    "what did you do yesterday", "what did you do today", "what you did yesterday", "what you did today",
+    "what did babu do yesterday", "what did babu do today", "kal kya kiya", "kal kya kaam hua",
+    "kal kya kaam kiya", "aaj kya kiya", "aaj kya kaam kiya", "yesterdays tasks",
+    "yesterday's tasks", "yesterday tasks", "yesterday activity", "yesterday's activity",
+    "todays activity", "today's activity", "what was done yesterday", "what was done today",
+    "activities yesterday", "activities today",
+    # Identity
+    "who are you", "tell me about yourself", "about yourself", "know about yourself",
+    "describe yourself", "introduce yourself", "your identity", "what is your name",
+    # System health dashboard
+    "system health", "status dashboard", "what is your status", "health dashboard",
+    "your current state", "what is your current state", "system status", "system status dashboard",
+    # Architecture overview
+    "your architecture", "tell me about your architecture", "how are you built", "how do you work",
+    # Recent failures ledger
+    "failures happened", "recent failures", "what are failures", "failures in last", "failures happened in last",
+)
+
+def is_fast_deterministic_pa_faq(query: str) -> bool:
+    """Return True for unambiguous queries handled deterministically inside pa_node (0 LLM tokens)."""
+    if is_capability_inquiry(query):
+        return True
+    t = re.sub(r"[?!.,/]+", " ", (query or "").lower())
+    t = re.sub(r"\s+", " ", t).strip()
+    if not t:
+        return False
+    return any(kw in t for kw in _FAST_PA_FAQ_KEYWORDS)
+
 def is_deterministic_faq_query(query: str) -> bool:
     if is_capability_inquiry(query):
         return True
