@@ -142,3 +142,14 @@ def test_route_after_router_and_approval_helpers():
     }
     assert route_after_router(state) == "plan"
 
+
+def test_capability_inquiry_uses_registry_instead_of_constraint_conflict():
+    from babu.planner import classify_intent, plan_goal
+
+    packet = classify_intent("Can you send a mail?")
+    assert "send_email" in packet.allowed_actions
+    graph = plan_goal("Can you send a mail?", intent_packet=packet)
+    assert graph.planner_status == "NEEDS_CLARIFICATION"
+    assert "to, subject, body" in graph.tasks[0].objective
+
+

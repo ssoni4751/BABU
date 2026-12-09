@@ -94,8 +94,15 @@ def initialize_institution(*, initialize_storage: bool = True) -> BootstrapState
 
     try:
         from .planner import compile_planner
+        from .capability_registry import REGISTRY as CAPABILITY_REGISTRY
     except ImportError:
         from planner import compile_planner
+        from capability_registry import REGISTRY as CAPABILITY_REGISTRY
+    print(
+        f"[CAPABILITY REGISTRY] Loaded {len(CAPABILITY_REGISTRY.get_capabilities())} capabilities, "
+        f"{len(CAPABILITY_REGISTRY.all_operations(only_enabled=True))} enabled operations",
+        flush=True,
+    )
     state.planner_context = compile_planner() or ""
     _complete(state, "Phase 7: Compile Planner")
     return state

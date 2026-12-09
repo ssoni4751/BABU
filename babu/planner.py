@@ -806,7 +806,7 @@ PLANNER_SYSTEM_PROMPT: str = (
     "  * allowed_departments: You are ONLY allowed to create tasks for the departments listed in 'allowed_departments'. You may invoke helper departments (such as information, research, analysis, writing, pa) only when they are required to satisfy a permitted goal. Helper departments may not introduce new user goals or mutating actions. Any other department is strictly prohibited.\n"
     "  * allowed_actions: For 'execution' department tasks, you are ONLY allowed to plan the actions listed in 'allowed_actions'. Planning any other execution action is strictly prohibited.\n"
     "  * execution_mode: Read this setting carefully. If it is 'READ_ONLY', you must only plan read-only informational/research tasks and end with a 'pa' task; no draft or mutation actions are allowed. If it is 'APPROVAL_REQUIRED', you can create 'execution' tasks but they will go through an approval check. If it is 'AUTO_EXECUTE', you are allowed to plan automated background execution dispatches.\n"
-    "  * CRITICAL: If you cannot satisfy the user's goal under these constraints (e.g., they requested sending an email but 'execution' is not in allowed_departments, or 'send_email' is not in allowed_actions), you MUST NOT plan any tasks. Instead, you MUST return a single JSON object indicating a conflict, using the conflict format described below.\n"
+    "  * CRITICAL: If you cannot satisfy the user's goal because the required department or action is genuinely FORBIDDEN by allowed_departments or allowed_actions, return the Conflict format. However, if the action IS permitted in allowed_actions and the user is asking whether you have the capability or simply omitted required parameters (e.g. recipient email, subject, body, date), do NOT return 'conflict'—return the Clarification format asking for the missing parameters.\n"
     "- CORRECT TASK SEQUENCING: If the goal requires multiple sequential steps or multiple execution actions (e.g. first research X, then write a report, then create a Google Doc, and finally send an email), you must establish strict dependency links (depends_on) between these tasks to ensure they execute in the correct chronological order (e.g. writing depends on research, Doc creation depends on writing, and email sending depends on Doc creation). If there are multiple execution department tasks, chain them sequentially (T_execution_N depends on T_execution_N-1) to ensure the user audits and approves them in the correct sequence.\n"
     "- Each task must have: task_id (T1, T2, ...), objective, department, depends_on (list of task_ids), priority (1=highest), compliance_checklist (list of strings), grant_profile_access (boolean), and optionally protocol (string) or action (string) with params (object).\n"
     "- protocol: For 'writing' department tasks, you MUST specify the writing protocol based on the task purpose. Valid protocols: 'research' (default, for detailed research analysis), 'email' (for concise email drafts), 'letter' (for formal letters), 'publishing' (for public blog/social posts), 'complaint' (for formal escalations), 'report' (for structured internal docs). This guides the writing style.\n"
@@ -852,6 +852,14 @@ PLANNER_SYSTEM_PROMPT: str = (
     '    {"task_id": "T3", "objective": "...", "department": "pa", '
     '"depends_on": ["T2"], "priority": 3, "compliance_checklist": ["Verify findings are synthesized factually"], "grant_profile_access": false}\n'
     '  ]\n'
+    "}\n"
+    "\n"
+    "Output format (Missing Parameters / Clarification):\n"
+    "{\n"
+    '  "clarification": {\n'
+    '    "reason": "Briefly confirm capability if asked and state what details are missing.",\n'
+    '    "missing_params": ["to", "subject", "body"]\n'
+    '  }\n'
     "}\n"
     "\n"
     "Output format (Constraint Conflict):\n"
@@ -991,9 +999,11 @@ def _build_fallback_graph(
     goal_id: Optional[str] = None,
     goal_type: str = "NEW",
     planner_status: str = "FALLBACK",
-    intent_packet: Optional[dict] = None
+    intent_packet: Optional[dict] = None,
+    clarification_reason: str = "",
+    missing_params: Optional[List[str]] = None,
 ) -> GoalGraph:
-    """Return a single-task fail-closed graph refusing execution due to planning ambiguity."""
+    """Return a single-task fail-closed graph refusing execution or asking for missing inputs."""
     if not goal_id:
         now = datetime.now(timezone.utc)
         goal_id = f"G-{now.strftime('%Y%m%d-%H%M%S')}"
@@ -1001,10 +1011,20 @@ def _build_fallback_graph(
 
     objective = "Inform the user that the request could not be planned securely because the query is too ambiguous, lacks required context, or violates system safety boundaries. Refuse autonomous execution and request clarity."
     checklist = ["State query ambiguity clearly", "Refuse execution factually"]
+    graph_status = "FAILED"
 
     if planner_status == "AMBIGUOUS_QUERY":
         objective = "Politely explain to the user that their query is too vague, ambiguous, or lacks necessary details to plan safely. Ask the user to clarify exactly what objective they want BABU to achieve."
         checklist = ["Politely explain ambiguity", "Ask for specific clarification"]
+    elif planner_status == "NEEDS_CLARIFICATION":
+        params_str = ", ".join(missing_params) if missing_params else "the required details"
+        reason_part = f" Context: {clarification_reason}." if clarification_reason else ""
+        objective = (
+            f"Confirm clearly that BABU supports the requested capability (if the user asked 'can you...' or similar) "
+            f"and politely ask the user to provide: {params_str}.{reason_part}"
+        )
+        checklist = ["Confirm capability if asked", "Ask clearly for the missing parameters"]
+        graph_status = "COMPLETED"
     elif planner_status == "CONSTRAINT_CONFLICT":
         bounds_desc = "restricted permissions"
         if intent_packet:
@@ -1028,7 +1048,7 @@ def _build_fallback_graph(
         goal_id=goal_id,
         goal=query[:200],
         tasks=tasks,
-        status="FAILED",
+        status=graph_status,
         created_at=now_iso,
         goal_type=goal_type,
         planner_status=planner_status,
@@ -1257,6 +1277,30 @@ def compile_planner() -> str:
 # Public API
 # ---------------------------------------------------------------------------
 
+def _check_missing_slot_or_capability_inquiry(query: str, intent_packet: Optional[IntentPacket]) -> Optional[tuple[str, List[str]]]:
+    """Detect capability questions ('Can you send a mail?') or slotless actions using CapabilityRegistry schemas."""
+    if not intent_packet:
+        return None
+    actions = getattr(intent_packet, "allowed_actions", []) or []
+    if len(actions) != 1:
+        return None
+    spec = CAPABILITY_REGISTRY.get_operation(actions[0])
+    if not spec or not spec.required_params or spec.service_class == "A":
+        return None
+
+    q_low = (query or "").lower().strip()
+    is_question = q_low.startswith(("can you ", "could you ", "do you ", "are you able to ", "will you ", "would you "))
+    has_payload = (
+        "@" in q_low
+        or bool(re.search(r"\b(to|about|regarding|titled|subject|saying|body|content|caption|topic|for|on|at)\b", q_low))
+        or len(q_low.split()) > 7
+    )
+    if (is_question and not has_payload) or (len(q_low.split()) <= 4 and not has_payload):
+        reason = f"Operation '{spec.name}' ({spec.capability}/{spec.service}): {spec.description}"
+        return reason, list(spec.required_params)
+    return None
+
+
 def plan_goal(
     query: str,
     gear: Optional[str] = None,
@@ -1314,6 +1358,20 @@ def plan_goal(
                 act_name = actions[0]
                 print(f"[PLANNER NODE] ADR-101 Fast-Track: Routing Class A single action '{act_name}' via build_action_graph (0s LLM planning)", flush=True)
                 return build_action_graph(query, {"action": act_name, "params": {}}, goal_id=goal_id)
+
+        missing_info = _check_missing_slot_or_capability_inquiry(query, intent_packet)
+        if missing_info:
+            c_reason, c_params = missing_info
+            print(f"[PLANNER] Capability inquiry / missing required params detected: {c_params}", flush=True)
+            return _build_fallback_graph(
+                query,
+                goal_id=goal_id,
+                goal_type=goal_type,
+                planner_status="NEEDS_CLARIFICATION",
+                intent_packet=intent_packet.to_dict(),
+                clarification_reason=c_reason,
+                missing_params=c_params,
+            )
 
     # Build the user prompt ------------------------------------------------
     from datetime import timedelta
@@ -1469,9 +1527,41 @@ def plan_goal(
         print(f"[PLANNER] Raw LLM output: {raw_text[:300]}")
         return _build_fallback_graph(query, goal_id=goal_id, goal_type=goal_type, planner_status="JSON_ERROR", intent_packet=intent_packet.to_dict() if intent_packet else None)
 
+    # Check for planner-reported missing parameters / clarification
+    if "clarification" in data and isinstance(data["clarification"], dict):
+        c_reason = str(data["clarification"].get("reason", "Additional details needed to complete this action."))
+        c_params = data["clarification"].get("missing_params") or []
+        print(f"[PLANNER] Strategic Planner requested clarification: {c_reason} | missing={c_params}")
+        return _build_fallback_graph(
+            query,
+            goal_id=goal_id,
+            goal_type=goal_type,
+            planner_status="NEEDS_CLARIFICATION",
+            intent_packet=intent_packet.to_dict() if intent_packet else None,
+            clarification_reason=c_reason,
+            missing_params=list(c_params) if isinstance(c_params, list) else [],
+        )
+
     # Check for planner-reported constraint conflict
     if "conflict" in data and isinstance(data["conflict"], dict):
         reason = data["conflict"].get("reason", "Constraint conflict reported by planner.")
+        r_low = reason.lower()
+        is_missing_param_conflict = any(
+            kw in r_low for kw in ("lack", "missing", "not provided", "without", "specify", "required parameter", "recipient", "no body", "no subject")
+        )
+        if is_missing_param_conflict:
+            print(f"[PLANNER] Downgrading missing-param conflict to NEEDS_CLARIFICATION: {reason}")
+            spec = CAPABILITY_REGISTRY.get_operation(intent_packet.allowed_actions[0]) if (intent_packet and intent_packet.allowed_actions) else None
+            missing_params = list(spec.required_params) if spec else []
+            return _build_fallback_graph(
+                query,
+                goal_id=goal_id,
+                goal_type=goal_type,
+                planner_status="NEEDS_CLARIFICATION",
+                intent_packet=intent_packet.to_dict() if intent_packet else None,
+                clarification_reason=reason,
+                missing_params=missing_params,
+            )
         print(f"[PLANNER] Strategic Planner returned constraint conflict: {reason}")
         try:
             from .bot import log_execution_ledger_event

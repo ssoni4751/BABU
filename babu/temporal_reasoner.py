@@ -101,7 +101,10 @@ def get_causal_temporal_context(query: str, lookback_days: int = 14) -> List[Dic
     from babu_temporal_timeline to prevent recurring anti-patterns and inform planning.
     """
     try:
-        from services import get_db_connection
+        try:
+            from .services import get_db_connection
+        except ImportError:
+            from services import get_db_connection
         conn, is_pg = get_db_connection()
         cursor = conn.cursor()
         
@@ -195,7 +198,10 @@ def get_engineering_trajectory_reconstruction() -> str:
     recurring problems, causal evolution, and architectural lessons from ADRs and timeline.
     """
     try:
-        from services import get_db_connection
+        try:
+            from .services import get_db_connection
+        except ImportError:
+            from services import get_db_connection
         conn, is_pg = get_db_connection()
         cursor = conn.cursor()
         cursor.execute("""
