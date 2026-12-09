@@ -36,6 +36,8 @@ try:
     from .gateway import (
         is_pure_greeting,
         is_deterministic_faq_query,
+        is_capability_inquiry,
+        get_live_capabilities_summary,
         is_simple_query,
         requires_workspace_access,
         requires_web_search,
@@ -72,6 +74,8 @@ except ImportError:
     from gateway import (
         is_pure_greeting,
         is_deterministic_faq_query,
+        is_capability_inquiry,
+        get_live_capabilities_summary,
         is_simple_query,
         requires_workspace_access,
         requires_web_search,
@@ -129,6 +133,10 @@ def route_after_router(state: BabuState) -> str:
     topology_mode = intent_packet_dict.get("topology_mode")
     if topology_mode == "CHITCHAT" or is_pure_greeting(query):
         print(f"[ROUTE AFTER ROUTER] ADR-101 Fast-Track CHITCHAT detected for query: '{query}'. Short-circuiting directly to PA node.", flush=True)
+        return "pa"
+
+    if is_capability_inquiry(query) and not has_multiple_tasks_or_requests(query, intent_packet_dict):
+        print(f"[ROUTE AFTER ROUTER] Deterministic capability inquiry detected for query: '{query}'. Routing directly to PA node.", flush=True)
         return "pa"
 
     return "plan"
@@ -497,8 +505,15 @@ def planner_node(state: BabuState):
         or bool(intent_packet.allowed_actions)
         or any(k in query.lower() for k in ("email", "mail", "gmail", "calendar", "event", "schedule", "doc", "sheet", "drive", "post", "facebook"))
     )
+    is_live_system_query = (
+        goal_class == "SYSTEM_INFORMATION"
+        or is_system_aware_query(query)
+        or is_deterministic_faq_query(query)
+        or is_capability_inquiry(query)
+    )
+    is_bypass_cache = is_action_query or is_live_system_query
 
-    if not is_action_query:
+    if not is_bypass_cache:
         conn, is_pg = get_db_connection()
         try:
             cursor = conn.cursor()
@@ -521,7 +536,8 @@ def planner_node(state: BabuState):
         finally:
             conn.close()
     else:
-        print(f"[PLANNER CACHE] Bypassing plan cache for action/communication goal: '{query[:50]}'", flush=True)
+        reason_label = "action/communication" if is_action_query else "live system/capability"
+        print(f"[PLANNER CACHE] Bypassing plan cache for {reason_label} goal: '{query[:50]}'", flush=True)
 
     if cached_graph:
         try:
@@ -533,12 +549,18 @@ def planner_node(state: BabuState):
             graph_dict = json.loads(cached_graph)
             cached_status = graph_dict.get("planner_status", "")
             cached_tasks = graph_dict.get("tasks", [])
+            is_trivial_pa_passthrough = (
+                len(cached_tasks) == 1
+                and cached_tasks[0].get("department") == "pa"
+                and "respond directly to user query" in cached_tasks[0].get("objective", "").lower()
+            )
             is_invalid_cache = (
-                cached_status in ("JSON_ERROR", "FALLBACK", "AMBIGUOUS_QUERY", "CONSTRAINT_CONFLICT", "VALIDATION_ERROR")
+                cached_status in ("JSON_ERROR", "FALLBACK", "AMBIGUOUS_QUERY", "CONSTRAINT_CONFLICT", "VALIDATION_ERROR", "NEEDS_CLARIFICATION")
+                or is_trivial_pa_passthrough
                 or any("could not be planned securely" in t.get("objective", "").lower() or "refuse" in t.get("objective", "").lower() for t in cached_tasks)
             )
             if is_invalid_cache:
-                print(f"[PLANNER CACHE] Discarding invalid/refusal cached plan for query hash {query_hash}. Purging from cache and re-planning.", flush=True)
+                print(f"[PLANNER CACHE] Discarding invalid/stale cached plan for query hash {query_hash}. Purging from cache and re-planning.", flush=True)
                 cached_graph = None
                 try:
                     pconn, p_is_pg = get_db_connection()
@@ -566,73 +588,73 @@ def planner_node(state: BabuState):
                 routing_meta["sql_context"] = sql_context
                 routing_meta["retrieved_rag"] = retrieved
             
-            # Calculate graph hash for trace metadata
-            import hashlib
-            graph_json_str = json.dumps(graph.to_dict())
-            graph_hash = hashlib.sha256(graph_json_str.encode('utf-8')).hexdigest()
-            
-            log_execution_ledger_event(
-                session_id=session_id,
-                goal_id=graph.goal_id,
-                task_id=None,
-                department=None,
-                event_type="GOAL_CREATED",
-                state_before="NONE",
-                state_after="ACTIVE",
-                metadata={
-                    "query": query,
-                    "goal": graph.goal,
-                    "planner_status": "CACHE_MATCH",
-                    "graph_hash": graph_hash
+                # Calculate graph hash for trace metadata
+                import hashlib
+                graph_json_str = json.dumps(graph.to_dict())
+                graph_hash = hashlib.sha256(graph_json_str.encode('utf-8')).hexdigest()
+                
+                log_execution_ledger_event(
+                    session_id=session_id,
+                    goal_id=graph.goal_id,
+                    task_id=None,
+                    department=None,
+                    event_type="GOAL_CREATED",
+                    state_before="NONE",
+                    state_after="ACTIVE",
+                    metadata={
+                        "query": query,
+                        "goal": graph.goal,
+                        "planner_status": "CACHE_MATCH",
+                        "graph_hash": graph_hash
+                    }
+                )
+                
+                log_execution_ledger_event(
+                    session_id=session_id,
+                    goal_id=graph.goal_id,
+                    task_id=None,
+                    department=None,
+                    event_type="PLANNING",
+                    state_before=None,
+                    state_after="PLANNED",
+                    metadata={
+                        "query": query,
+                        "graph": graph.to_dict(),
+                        "planner_status": "CACHE_MATCH",
+                        "tokens": {"prompt": 0, "completion": 0, "total": 0},
+                        "cost": 0.0,
+                        "model": "cache_lookup",
+                        "is_estimated": False,
+                        "event_start_time": datetime.now(timezone.utc).isoformat(),
+                        "event_end_time": datetime.now(timezone.utc).isoformat(),
+                        "latency_ms": 0.0,
+                        "latency": 0.0,
+                        "graph_hash": graph_hash
+                    }
+                )
+                
+                log_temporal_event(
+                    event_category="GOAL_PLANNED",
+                    summary=f"Goal planned using CACHE_MATCH strategy: {graph.goal[:80]}",
+                    outcome="SUCCESS",
+                    metadata={
+                        "session_id": session_id,
+                        "goal_id": graph.goal_id,
+                        "planner_status": "CACHE_MATCH",
+                        "tasks_count": len(graph.tasks),
+                        "graph_hash": graph_hash
+                    }
+                )
+                
+                ret_dict = {
+                    "goal_graph": graph.to_dict(),
+                    "execution_tracker": tracker,
+                    "tokens": ic_tokens,
+                    "routing_metadata": routing_meta
                 }
-            )
-            
-            log_execution_ledger_event(
-                session_id=session_id,
-                goal_id=graph.goal_id,
-                task_id=None,
-                department=None,
-                event_type="PLANNING",
-                state_before=None,
-                state_after="PLANNED",
-                metadata={
-                    "query": query,
-                    "graph": graph.to_dict(),
-                    "planner_status": "CACHE_MATCH",
-                    "tokens": {"prompt": 0, "completion": 0, "total": 0},
-                    "cost": 0.0,
-                    "model": "cache_lookup",
-                    "is_estimated": False,
-                    "event_start_time": datetime.now(timezone.utc).isoformat(),
-                    "event_end_time": datetime.now(timezone.utc).isoformat(),
-                    "latency_ms": 0.0,
-                    "latency": 0.0,
-                    "graph_hash": graph_hash
-                }
-            )
-            
-            log_temporal_event(
-                event_category="GOAL_PLANNED",
-                summary=f"Goal planned using CACHE_MATCH strategy: {graph.goal[:80]}",
-                outcome="SUCCESS",
-                metadata={
-                    "session_id": session_id,
-                    "goal_id": graph.goal_id,
-                    "planner_status": "CACHE_MATCH",
-                    "tasks_count": len(graph.tasks),
-                    "graph_hash": graph_hash
-                }
-            )
-            
-            ret_dict = {
-                "goal_graph": graph.to_dict(),
-                "execution_tracker": tracker,
-                "tokens": ic_tokens,
-                "routing_metadata": routing_meta
-            }
-            if is_system:
-                ret_dict["compressed_research"] = (self_ctx + "\n\n" + sql_context).strip()
-            return ret_dict
+                if is_system:
+                    ret_dict["compressed_research"] = (self_ctx + "\n\n" + sql_context).strip()
+                return ret_dict
         except Exception as parse_err:
             print(f"[PLANNER CACHE] Failed to load cached goal graph: {parse_err}. Falling back to normal path.", flush=True)
 
@@ -907,15 +929,21 @@ def planner_node(state: BabuState):
     routing_meta["sql_context"] = sql_context
     routing_meta["retrieved_rag"] = retrieved
 
-    # Save planned graph to cache only for valid, successful multi-task graphs
+    # Save planned graph to cache only for valid, non-volatile multi-task graphs
     is_error_status = getattr(graph, "planner_status", "") in (
-        "CACHE_MATCH", "JSON_ERROR", "FALLBACK", "AMBIGUOUS_QUERY", "CONSTRAINT_CONFLICT", "VALIDATION_ERROR"
+        "CACHE_MATCH", "JSON_ERROR", "FALLBACK", "AMBIGUOUS_QUERY", "CONSTRAINT_CONFLICT", "VALIDATION_ERROR", "NEEDS_CLARIFICATION"
     )
     is_refusal_plan = any(
         "could not be planned securely" in t.objective.lower() or "refuse" in t.objective.lower()
         for t in getattr(graph, "tasks", [])
     )
-    if graph and not is_error_status and not is_refusal_plan:
+    tasks_list = getattr(graph, "tasks", [])
+    is_trivial_pa_passthrough = (
+        len(tasks_list) == 1
+        and tasks_list[0].department == "pa"
+        and "respond directly to user query" in tasks_list[0].objective.lower()
+    )
+    if graph and not is_bypass_cache and not is_error_status and not is_refusal_plan and not is_trivial_pa_passthrough:
         conn, is_pg = get_db_connection()
         try:
             cursor = conn.cursor()
@@ -1807,6 +1835,12 @@ def pa_node(state: BabuState):
         )
         print(f"[PA NODE] Deterministic short-circuit for architecture query: '{user_query}'", flush=True)
         return {"messages": state["messages"] + [AIMessage(content=arch_response)], "tokens": {"prompt": 0, "completion": 0, "total": 0}, "is_deterministic_response": True}
+
+    if not is_multi_request and is_capability_inquiry(user_query):
+        cap_response = get_live_capabilities_summary()
+        print(f"[PA NODE] Deterministic short-circuit for capability inquiry: '{user_query}'", flush=True)
+        _log_direct_pa_event(cap_response)
+        return {"messages": state["messages"] + [AIMessage(content=cap_response)], "tokens": {"prompt": 0, "completion": 0, "total": 0}, "is_deterministic_response": True}
 
     if not is_multi_request and any(k in lowered_query for k in ("failures happened", "recent failures", "what are failures", "failures in last", "failures happened in last")):
         conn, is_pg = get_db_connection()

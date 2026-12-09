@@ -45,7 +45,85 @@ def is_pure_greeting(text: str) -> bool:
     }
     return t in greetings
 
+_CAPABILITY_INQUIRY_PHRASES = (
+    "what are your capabilities",
+    "what are ur capabilities",
+    "your capabilities",
+    "what capabilities do you have",
+    "list capabilities",
+    "list your capabilities",
+    "show capabilities",
+    "available capabilities",
+    "what can you do",
+    "what all can you do",
+    "what you can do",
+    "what things can you do",
+    "what tasks can you do",
+    "what are your tools",
+    "what tools do you have",
+    "list your tools",
+    "available tools",
+    "registered tools",
+    "supported operations",
+    "supported tools",
+)
+
+def is_capability_inquiry(query: str) -> bool:
+    """Return True when the user is asking what capabilities/tools BABU supports."""
+    t = re.sub(r"[?!.,/]+", " ", (query or "").lower())
+    t = re.sub(r"\s+", " ", t).strip()
+    if not t:
+        return False
+    # Reject explicit task/action requests that merely contain a phrase like "what can you do about ..."
+    if any(tok in t for tok in ("send ", "email ", "mail ", "create ", "book ", "schedule ", "post ", "search web", "about my ")):
+        if not any(cap_kw in t for cap_kw in ("capabilities", "registered tools", "available tools", "supported operations", "what tools")):
+            return False
+    if any(phrase in t for phrase in _CAPABILITY_INQUIRY_PHRASES):
+        return True
+    if re.search(r"\b(your|available|registered|supported)\s+(capabilities|tools|operations)\b", t):
+        return True
+    return t in ("capabilities", "tools", "skills")
+
+def get_live_capabilities_summary() -> str:
+    """Build a deterministic summary of BABU's live enabled capabilities from CapabilityRegistry."""
+    try:
+        from .capability_registry import REGISTRY
+        from .awareness import inspect_services
+    except ImportError:
+        from capability_registry import REGISTRY
+        from awareness import inspect_services
+
+    lines = [
+        "=== 🛠️ BABU LIVE CAPABILITIES & TOOLS ===",
+        "Derived directly from BABU's live `CapabilityRegistry` and runtime connector status:\n",
+    ]
+
+    for cap in REGISTRY.get_capabilities(only_enabled=True):
+        lines.append(f"**{cap.replace('_', ' ')}**")
+        for svc in REGISTRY.get_services(cap, only_enabled=True):
+            ops = REGISTRY.resolve_operations(capability=cap, service=svc, only_enabled=True)
+            if not ops:
+                continue
+            op_parts = []
+            for op in ops:
+                policy = "Approval Required (Class B)" if op.service_class == "B" else (
+                    "Double Confirmation (Class C)" if op.service_class == "C" else "Auto (Class A)"
+                )
+                op_parts.append(f"`{op.name}` — {op.description} [{policy}]")
+            lines.append(f"- *{svc.replace('_', ' ')}*: " + "; ".join(op_parts))
+        lines.append("")
+
+    statuses = inspect_services(os.environ, is_google_configured())
+    lines.append("**Runtime Service Status**")
+    for st in statuses:
+        badge = "Configured" if st.available else "Not Configured"
+        lines.append(f"- `{st.name}`: {badge} ({st.detail})")
+
+    return "\n".join(lines).strip()
+
 def is_deterministic_faq_query(query: str) -> bool:
+    if is_capability_inquiry(query):
+        return True
     t = (query or "").lower().strip()
     t = t.removeprefix("/").removeprefix("!")
     for char in "?!.,":
@@ -160,6 +238,8 @@ def get_dynamic_self_identity() -> str:
 
 def is_system_aware_query(query: str) -> bool:
     """Determine if a query is related to BABU's codebase, architecture, templates, governance, or self-identity."""
+    if is_capability_inquiry(query):
+        return True
     q = query.lower()
     keywords = {
         "etemp", "governance", "auditor", "anti-pattern", "failures", "telemetry",

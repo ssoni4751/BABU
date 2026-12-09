@@ -153,3 +153,115 @@ def test_capability_inquiry_uses_registry_instead_of_constraint_conflict():
     assert "to, subject, body" in graph.tasks[0].objective
 
 
+def test_capabilities_inquiry_short_circuit_and_cache_bypass(monkeypatch):
+    from langchain_core.messages import HumanMessage
+    import babu.graph as graph_mod
+    from babu.gateway import (
+        get_live_capabilities_summary,
+        is_capability_inquiry,
+        is_deterministic_faq_query,
+        is_system_aware_query,
+    )
+
+    assert is_capability_inquiry("What are your capabilities") is True
+    assert is_capability_inquiry("What can you do?") is True
+    assert is_capability_inquiry("Can you send a mail?") is False
+    assert is_deterministic_faq_query("What are your capabilities") is True
+    assert is_system_aware_query("What are your capabilities") is True
+
+    summary = get_live_capabilities_summary()
+    assert "Communication" in summary
+    assert "search_gmail" in summary
+    assert "send_email" in summary
+    assert "search_trains" in summary
+    assert "send_slack" not in summary
+
+    route_state = {
+        "detected_action": None,
+        "pending_action_notice": "",
+        "user_query": "What are your capabilities",
+        "routing_metadata": {
+            "intent_packet": {
+                "topology_mode": "WALK",
+                "query_category": "SYSTEM_INFORMATION",
+                "allowed_departments": ["pa"],
+                "allowed_actions": [],
+            }
+        },
+    }
+    assert graph_mod.route_after_router(route_state) == "pa"
+
+    pa_out = graph_mod.pa_node(
+        {
+            "messages": [HumanMessage(content="What are your capabilities")],
+            "user_query": "What are your capabilities",
+            "routing_metadata": route_state["routing_metadata"],
+            "session_id": "test_session",
+        }
+    )
+    assert pa_out["is_deterministic_response"] is True
+    assert pa_out["tokens"] == {"prompt": 0, "completion": 0, "total": 0}
+    assert "BABU LIVE CAPABILITIES & TOOLS" in pa_out["messages"][-1].content
+
+    # Verify planner_node bypasses planned_graphs_cache lookup/save for SYSTEM_INFORMATION capability queries
+    executed_sql = []
+
+    class _DummyCursor:
+        def execute(self, sql, params=None):
+            executed_sql.append(sql)
+
+        def fetchone(self):
+            if executed_sql and "planned_graphs_cache" in executed_sql[-1]:
+                raise AssertionError("planned_graphs_cache must be bypassed for capability/system queries")
+            return (0,)
+
+        def close(self):
+            pass
+
+    class _DummyConn:
+        def cursor(self):
+            return _DummyCursor()
+
+        def commit(self):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(graph_mod, "get_db_connection", lambda: (_DummyConn(), False))
+    monkeypatch.setattr(graph_mod, "log_temporal_event", lambda *a, **kw: None)
+    monkeypatch.setattr(graph_mod, "log_execution_ledger_event", lambda *a, **kw: None)
+
+    import babu.planner as planner_mod
+    from babu.planner import build_walk_graph
+
+    monkeypatch.setattr(
+        planner_mod,
+        "plan_goal",
+        lambda query, **kw: build_walk_graph(query, goal_id=kw.get("goal_id")),
+    )
+    plan_res = graph_mod.planner_node(
+        {
+            "user_query": "What are your capabilities",
+            "session_id": "tg_8832681666",
+            "active_goal": {"goal_id": "G-TEST-CAPS"},
+            "routing_metadata": {
+                "intent_packet": {
+                    "allowed_departments": ["pa"],
+                    "allowed_actions": [],
+                    "execution_mode": "READ_ONLY",
+                    "demand_domains": ["SYSTEM"],
+                    "query_category": "SYSTEM_INFORMATION",
+                    "topology_mode": "WALK",
+                    "confidence": 0.95,
+                    "is_system_query": True,
+                }
+            },
+        }
+    )
+    # Mock build_walk_graph path? Verify no planned_graphs_cache SQL was executed!
+    assert not any("planned_graphs_cache" in sql for sql in executed_sql)
+    assert plan_res["goal_graph"]["planner_status"] != "CACHE_MATCH"
+
+
+
