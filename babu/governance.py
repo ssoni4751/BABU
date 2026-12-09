@@ -24,9 +24,11 @@ E0_A_Rules = {
     "execution_boundaries": [
         "send_email", "create_event", "create_calendar_event", "log_to_sheet",
         "create_doc", "search_sheet", "copy_photos_to_drive", "copy_contacts_to_drive",
-        "send_slack", "create_task", "search_image", "search_gmail",
-        "post_to_facebook", "generate_image", "delete_document", "delete_spreadsheet",
-        "delete_event", "mass_update", "bulk_delete"
+        "send_slack", "create_task", "search_image", "search_gmail", "upload_to_drive",
+        "post_to_facebook", "generate_image", "read_facebook_comments", "read_facebook_posts",
+        "reply_facebook_comment", "crm_query_leads", "crm_book_appointment", "crm_update_lead",
+        "system_status", "system_diagnostics", "memory_stats",
+        "delete_document", "delete_spreadsheet", "delete_event", "mass_update", "bulk_delete"
     ],
     "human_approval_required": True,
     "audit_requirements": "Every task run must undergo pre and post validation checks.",

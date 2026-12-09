@@ -110,10 +110,14 @@ class BabuState(TypedDict):
 def route_after_router(state: BabuState) -> str:
     """
     ADR-101 Tri-Domain & Execution Shape Router:
-    1. Pending Approval / Confirmation Notice -> route to 'pending'
-    2. CHITCHAT Gate -> route directly to 'pa' (<0.05s bypass)
-    3. Operational Demands (CLASS_A, CLASS_B, CLASS_C) -> route to 'plan'
+    1. Approved pending action -> route to 'plan' (-> 'executor')
+    2. Pending Approval / Confirmation Notice -> route to 'pending' ('pa')
+    3. CHITCHAT Gate -> route directly to 'pa' (<0.05s bypass)
+    4. Operational Demands (CLASS_A, CLASS_B, CLASS_C) -> route to 'plan'
     """
+    if state.get("detected_action"):
+        return "plan"
+
     notice = state.get("pending_action_notice", "")
     if notice:
         return "pending"
@@ -167,15 +171,14 @@ def intent_router(state: BabuState):
         from planner import classify_intent
 
     try:
-        from .bot import CURRENT_PA_MODEL, _pending_actions, _pending_actions_lock, _is_approval_message, _is_reject_message, sync_pending_actions
+        from .bot import CURRENT_DEPT_MODEL, _pending_actions, _pending_actions_lock, _is_approval_message, _is_reject_message, sync_pending_actions
     except ImportError:
-        from bot import CURRENT_PA_MODEL, _pending_actions, _pending_actions_lock, _is_approval_message, _is_reject_message, sync_pending_actions
-
-    intent_packet = classify_intent(clean_query, history_text, model_name=CURRENT_PA_MODEL)
-    ic_tokens = getattr(intent_packet, "tokens", None) or {"prompt": 0, "completion": 0, "total": 0}
+        from bot import CURRENT_DEPT_MODEL, _pending_actions, _pending_actions_lock, _is_approval_message, _is_reject_message, sync_pending_actions
 
     detected_action = None
     pending_action_notice = ""
+    intent_packet = None
+    ic_tokens = {"prompt": 0, "completion": 0, "total": 0}
 
     sync_pending_actions()
     with _pending_actions_lock:
@@ -245,8 +248,8 @@ def intent_router(state: BabuState):
             else:
                 pending_action_notice = "You already have a pending action approval. Reply with '1' / 'approve' to execute, or '0' / 'cancel' to discard."
     else:
-        # Check if there is a pending action in session from external client logic
-        pass
+        intent_packet = classify_intent(clean_query, history_text, model_name=CURRENT_DEPT_MODEL)
+        ic_tokens = getattr(intent_packet, "tokens", None) or {"prompt": 0, "completion": 0, "total": 0}
 
     try:
         try:
@@ -1627,6 +1630,7 @@ def pa_node(state: BabuState):
     
     intent_packet_dict = state.get("routing_metadata", {}).get("intent_packet")
     is_multi_request = has_multiple_tasks_or_requests(user_query, intent_packet_dict)
+    session_id = state.get("session_id", "direct_pa")
     
     def _log_direct_pa_event(resp_str: str):
         try:
@@ -1837,12 +1841,7 @@ def pa_node(state: BabuState):
         print(f"[PA NODE] Deterministic short-circuit for failures query: '{user_query}'", flush=True)
         return {"messages": state["messages"] + [AIMessage(content=failures_response)], "tokens": {"prompt": 0, "completion": 0, "total": 0}, "is_deterministic_response": True}
     
-    greetings = {
-        "hi", "hello", "hey", "how are you", "how's it going", "how you doing", 
-        "how doing", "yo", "hi buddy", "hey buddy", "hello buddy", "good morning", 
-        "good afternoon", "good evening"
-    }
-    is_fresh_greeting = lowered_query in greetings or any(lowered_query.startswith(g + " ") for g in greetings)
+    is_fresh_greeting = is_pure_greeting(user_query)
     
     if not is_multi_request and is_fresh_greeting and not action_result:
         profile = get_current_profile()

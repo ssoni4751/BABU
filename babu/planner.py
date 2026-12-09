@@ -20,8 +20,24 @@ from typing import Dict, List, Optional, Any
 
 try:
     from .task_engine import TaskDTO, GoalGraph, TaskState, validate_dag
+    from .capability_registry import (
+        DOMAIN_ACTIONS_REGISTRY,
+        REGISTRY as CAPABILITY_REGISTRY,
+        VALID_DOMAINS,
+        derive_authorized_actions,
+        get_allowed_boundaries,
+    )
+    from .gateway import is_system_aware_query
 except ImportError:
     from task_engine import TaskDTO, GoalGraph, TaskState, validate_dag
+    from capability_registry import (
+        DOMAIN_ACTIONS_REGISTRY,
+        REGISTRY as CAPABILITY_REGISTRY,
+        VALID_DOMAINS,
+        derive_authorized_actions,
+        get_allowed_boundaries,
+    )
+    from gateway import is_system_aware_query
 
 
 # ---------------------------------------------------------------------------
@@ -38,46 +54,10 @@ DEPARTMENTS: Dict[str, str] = {
 }
 
 # ---------------------------------------------------------------------------
-# ADR-101 Tri-Domain & Capability Demand Action Registry
+# ADR-101 Tri-Domain & Capability Demand Action Registry (via CapabilityRegistry)
 # ---------------------------------------------------------------------------
 from dataclasses import dataclass, field
 from typing import List, Optional, Set, Dict, Any, Union
-
-DOMAIN_ACTIONS_REGISTRY: Dict[str, Set[str]] = {
-    "USER": {
-        "send_email", "search_profile", "search_gmail", "search_sheet", "create_doc", 
-        "create_event", "create_task", "upload_to_drive", "copy_photos_to_drive", 
-        "copy_contacts_to_drive", "delete_document", "delete_spreadsheet", "delete_event"
-    },
-    "SYSTEM": {
-        "system_status", "system_diagnostics", "memory_stats", "model_info", "clear_memory"
-    },
-    "BUSINESS": {
-        "read_facebook_comments", "read_facebook_posts", "reply_facebook_comment", 
-        "post_to_facebook", "generate_image", "crm_query_leads", "crm_book_appointment", 
-        "crm_update_lead", "crm_schedule_followup", "crm_cancel_appointment", "log_to_sheet", "send_slack"
-    }
-}
-
-VALID_DOMAINS: Set[str] = {"USER", "SYSTEM", "BUSINESS"}
-
-
-def derive_authorized_actions(domains: Set[str], candidate_actions: List[str]) -> List[str]:
-    """
-    Gatekeeper derivation: Filter candidate actions against the authorized domain registries.
-    Invariant: An action is eligible only when its declared capability domain belongs to 
-    the demand's authorized domain set.
-    """
-    authorized_registry = set()
-    for d in (domains or set()):
-        if d in DOMAIN_ACTIONS_REGISTRY:
-            authorized_registry.update(DOMAIN_ACTIONS_REGISTRY[d])
-            
-    # Universal read-only lookup helpers
-    universal_lookups = {"search_sheet", "search_gmail", "search_image", "web_search", "wikipedia_search"}
-    authorized_registry.update(universal_lookups)
-    
-    return [act for act in candidate_actions if act in authorized_registry]
 
 
 @dataclass
@@ -139,6 +119,7 @@ class IntentPacket:
         execution_shape: Optional[str] = None,
         approval_policy: Optional[str] = None,
         risk_level: Optional[str] = None,
+        requested_capabilities: Optional[list[dict]] = None,
     ) -> None:
         self.execution_mode = execution_mode
         self.confidence = confidence
@@ -152,6 +133,7 @@ class IntentPacket:
         self.domain = domain
         self.surface = surface
         self.planning_required = planning_required
+        self.requested_capabilities = list(requested_capabilities or [])
 
         # Resolve ADR-101 Authorized Domains Set (USER | SYSTEM | BUSINESS)
         if demand_domains:
@@ -173,23 +155,18 @@ class IntentPacket:
 
         # Candidate actions from classifier
         if candidate_actions is not None:
-            self.candidate_actions = candidate_actions
+            self.candidate_actions = list(candidate_actions)
         elif allowed_actions is not None:
-            self.candidate_actions = allowed_actions
+            self.candidate_actions = list(allowed_actions)
         else:
-            actions = []
             if execute:
-                actions = [
-                    "send_email", "create_event", "log_to_sheet", "create_doc", 
-                    "search_sheet", "copy_photos_to_drive", "copy_contacts_to_drive", 
-                    "send_slack", "create_task", "search_image", "search_gmail",
-                    "post_to_facebook", "generate_image", "upload_to_drive",
-                    "read_facebook_comments", "read_facebook_posts", "reply_facebook_comment",
-                    "crm_query_leads", "crm_book_appointment", "crm_update_lead", "crm_schedule_followup"
+                self.candidate_actions = [
+                    op.name
+                    for op in CAPABILITY_REGISTRY.all_operations(only_enabled=True)
+                    if op.executor_kind == "google_action"
                 ]
             else:
-                actions = ["search_sheet", "search_gmail", "read_facebook_comments", "read_facebook_posts"]
-            self.candidate_actions = actions
+                self.candidate_actions = ["search_sheet", "search_gmail", "read_facebook_comments", "read_facebook_posts"]
 
         # Gatekeeper Authorizes Actions: candidate_actions -> domain authorization filter
         self.allowed_actions = derive_authorized_actions(self.demand_domains, self.candidate_actions)
@@ -200,17 +177,16 @@ class IntentPacket:
         else:
             if planning_required or len(self.demand_domains) > 1:
                 self.execution_shape = "CLASS_C"
-            elif execute or any(act in self.allowed_actions for act in ("send_email", "create_event", "create_doc", "post_to_facebook", "reply_facebook_comment", "crm_book_appointment", "crm_update_lead", "delete_document", "delete_spreadsheet")):
+            elif execute or self.execute:
                 self.execution_shape = "CLASS_B"
             else:
                 self.execution_shape = "CLASS_A"
 
         # Resolve Risk Level & Mutation Approval Policy
-        destructive_actions = {"delete_document", "delete_spreadsheet", "delete_event", "mass_update", "bulk_delete"}
         if risk_level:
             self.risk_level = risk_level
         else:
-            if any(act in self.allowed_actions for act in destructive_actions):
+            if any(CAPABILITY_REGISTRY.get_service_class(act) == "C" for act in self.allowed_actions):
                 self.risk_level = "HIGH"
             elif self.execution_shape in ("CLASS_B", "CLASS_C") and self.execute:
                 self.risk_level = "MEDIUM"
@@ -222,8 +198,6 @@ class IntentPacket:
         else:
             if self.risk_level == "HIGH":
                 self.approval_policy = "DOUBLE_CONFIRMATION"
-            elif any(act in self.allowed_actions for act in ("reply_facebook_comment", "crm_book_appointment")):
-                self.approval_policy = "AUTO"  # Autonomous Meta/CRM responses
             elif self.execute:
                 self.approval_policy = "APPROVAL_REQUIRED"
             else:
@@ -277,13 +251,8 @@ class IntentPacket:
 
     @property
     def execute(self) -> bool:
-        mutating_actions = {
-            "send_email", "create_event", "log_to_sheet", "create_doc", 
-            "copy_photos_to_drive", "copy_contacts_to_drive", 
-            "send_slack", "create_task", "post_to_facebook", "upload_to_drive",
-            "reply_facebook_comment", "crm_book_appointment", "crm_update_lead", "crm_schedule_followup"
-        }
-        return any(act in self.allowed_actions for act in mutating_actions)
+        mutating_actions = CAPABILITY_REGISTRY.get_mutating_actions(include_planned=True)
+        return any(act in mutating_actions for act in self.allowed_actions)
 
     @property
     def websearch(self) -> bool:
@@ -320,6 +289,7 @@ class IntentPacket:
             "execution_shape": self.execution_shape,
             "approval_policy": self.approval_policy,
             "risk_level": self.risk_level,
+            "requested_capabilities": self.requested_capabilities,
             "demand_packet": self.demand_packet.to_dict()
         }
 
@@ -344,12 +314,9 @@ class IntentPacket:
         if allowed_actions is None:
             if data.get("execute"):
                 allowed_actions = [
-                    "send_email", "create_event", "log_to_sheet", "create_doc", 
-                    "search_sheet", "copy_photos_to_drive", "copy_contacts_to_drive", 
-                    "send_slack", "create_task", "search_image", "search_gmail",
-                    "post_to_facebook", "generate_image", "upload_to_drive",
-                    "read_facebook_comments", "read_facebook_posts", "reply_facebook_comment",
-                    "crm_query_leads", "crm_book_appointment", "crm_update_lead", "crm_schedule_followup"
+                    op.name
+                    for op in CAPABILITY_REGISTRY.all_operations(only_enabled=True)
+                    if op.executor_kind == "google_action"
                 ]
             else:
                 allowed_actions = ["search_sheet", "search_gmail", "read_facebook_comments", "read_facebook_posts"]
@@ -372,75 +339,199 @@ class IntentPacket:
             demand_domains=data.get("demand_domains") or data.get("domains") or ([data.get("demand_domain")] if data.get("demand_domain") else None),
             execution_shape=data.get("execution_shape"),
             approval_policy=data.get("approval_policy"),
-            risk_level=data.get("risk_level")
+            risk_level=data.get("risk_level"),
+            requested_capabilities=data.get("requested_capabilities"),
         )
 
-INTENT_CLASSIFIER_SYSTEM_PROMPT: str = (
-    "You are BABU's Topology-Aware Query Classifier. Your job is to classify the user's "
-    "query into a structured IntentPacket JSON containing capability routing templates and execution topology demand.\n"
-    "\n"
-    "TOPOLOGY EXECUTION CLASSES:\n"
-    "- topology_source: INTERNAL (BABU codebase, ADRs, knowledge base, system stats) | EXTERNAL (Meta Facebook, Google Workspace, DuckDuckGo) | BOTH\n"
-    "- topology_mode: CHITCHAT (Greeting/help) | LOOKUP (Read-only retrieval) | ACTION (Direct mutation) | HYBRID (Read -> Reason -> Act composed workflow)\n"
-    "- mutation_type: NONE (Read-only) | INTERNAL (Save config/template) | EXTERNAL (Post FB, Send Email, Create Task) | BOTH\n"
-    "- domain: BABU_SYSTEM | META | GOOGLE | TAX_COMPLIANCE | GENERAL\n"
-    "- surface: PAGE | INSTAGRAM | MESSENGER | GMAIL | CALENDAR | DOCS | SHEETS | TASKS | CODEBASE | DATABASE | SYSTEM\n"
-    "- planning_required: true if HYBRID or multi-step workflow composition is needed; false for direct fast-track/lookup/single-action.\n"
-    "\n"
-    "QUERY CATEGORY DEFINITIONS:\n"
-    "- COMMUNICATION: Set if query relates to sending emails, searching Gmail, or direct messaging.\n"
-    "- WORKSPACE: Set if query relates to Google Workspace operations (Calendar meetings/events, Google Docs creation, Sheets logging, Drive).\n"
-    "- BUSINESS_INFORMATION: Set if query relates to user's business context (Anshu Computer & Tax Consultancy), client records, services, customer claims (PF/GST/ITR), or Facebook marketing.\n"
-    "- PERSONAL_INFORMATION: Set if query relates to personal details, family members, home address, personal phone/email.\n"
-    "- SYSTEM_INFORMATION: Set if query relates to system itself (BABU), architecture, logs, ADRs, health/uptime.\n"
-    "- CONVERSATION: Set if query is a greeting, casual chitchat, thank-you, or conversational pleasantry.\n"
-    "- PUBLIC_INFORMATION: Set strictly if query is an external public knowledge inquiry, web search (via Tavily/web), Wikipedia research, public news, general facts, or definitions.\n"
-    "\n"
-    "DEPARTMENT DEFINITIONS:\n"
-    "- information: General web search, information retrieval, quick facts, local profile/memory search.\n"
-    "- research: Explicit deep research requiring multi-source verification and citations.\n"
-    "- analysis: Data analysis, reasoning, or comparing data.\n"
-    "- writing: Summarization, report drafting, email text, response formatting.\n"
-    "- execution: Physical actions (email, calendar, docs, sheets, facebook) or Workspace search.\n"
-    "- pa: Direct user response synthesis (always include 'pa').\n"
-    "\n"
-    "EXECUTION MODE DEFINITION:\n"
-    "- READ_ONLY: Informational/research query. No mutations.\n"
-    "- APPROVAL_REQUIRED: Mutation requested requiring user audit/approval.\n"
-    "- AUTO_EXECUTE: Scheduled or background tasks.\n"
-    "\n"
-    "JSON SCHEMA:\n"
-    "{\n"
-    '  "topology_source": "INTERNAL | EXTERNAL | BOTH",\n'
-    '  "topology_mode": "CHITCHAT | LOOKUP | ACTION | HYBRID",\n'
-    '  "mutation_type": "NONE | INTERNAL | EXTERNAL | BOTH",\n'
-    '  "domain": "BABU_SYSTEM | META | GOOGLE | TAX_COMPLIANCE | GENERAL",\n'
-    '  "surface": "PAGE | INSTAGRAM | MESSENGER | GMAIL | CALENDAR | DOCS | SHEETS | TASKS | CODEBASE | DATABASE | SYSTEM",\n'
-    '  "planning_required": true | false,\n'
-    '  "allowed_departments": ["list", "of", "required", "departments"],\n'
-    '  "allowed_actions": ["list", "of", "permitted", "actions"],\n'
-    '  "execution_mode": "READ_ONLY | APPROVAL_REQUIRED | AUTO_EXECUTE",\n'
-    '  "confidence": 0.0 to 1.0,\n'
-    '  "system_query": true | false,\n'
-    '  "query_category": "COMMUNICATION | WORKSPACE | BUSINESS_INFORMATION | PERSONAL_INFORMATION | SYSTEM_INFORMATION | CONVERSATION | PUBLIC_INFORMATION"\n'
-    "}\n"
-    "\n"
-    "CRITICAL: Output ONLY valid raw JSON. No explanation, no markdown fences."
-)
+def _build_classifier_system_prompt() -> str:
+    """Build the semantic router prompt dynamically from the hierarchical CapabilityRegistry."""
+    taxonomy = CAPABILITY_REGISTRY.router_taxonomy_prompt(executor_kinds={"google_action", "department_helper"})
+    return (
+        "You are BABU's Hierarchical Capability & Topology Query Classifier. Your job is to classify "
+        "the user's query into a structured IntentPacket JSON specifying high-level Capability/Service "
+        "demands and execution topology.\n"
+        "\n"
+        "CAPABILITY HIERARCHY (Capability -> Service -> Operations[Domain/Class]):\n"
+        f"{taxonomy}\n"
+        "\n"
+        "TOPOLOGY EXECUTION CLASSES:\n"
+        "- topology_source: INTERNAL (BABU codebase, ADRs, knowledge base, system stats) | EXTERNAL (Meta Facebook, Google Workspace, DuckDuckGo) | BOTH\n"
+        "- topology_mode: CHITCHAT (Pure greeting/help) | LOOKUP (Read-only retrieval) | ACTION (Direct mutation) | HYBRID (Read -> Reason -> Act composed workflow)\n"
+        "- mutation_type: NONE (Read-only) | INTERNAL (Save config/template) | EXTERNAL (Post FB, Send Email, Create Task) | BOTH\n"
+        "- domain: BABU_SYSTEM | META | GOOGLE | TAX_COMPLIANCE | GENERAL\n"
+        "- demand_domains: subset of [\"USER\", \"SYSTEM\", \"BUSINESS\"]\n"
+        "- surface: PAGE | INSTAGRAM | MESSENGER | GMAIL | CALENDAR | DOCS | SHEETS | TASKS | CODEBASE | DATABASE | SYSTEM\n"
+        "- planning_required: true if HYBRID or multi-step workflow composition is needed; false for direct fast-track/lookup/single-action.\n"
+        "\n"
+        "QUERY CATEGORY DEFINITIONS:\n"
+        "- COMMUNICATION: Sending emails, searching Gmail, or direct messaging.\n"
+        "- WORKSPACE: Google Workspace operations (Calendar events, Docs, Sheets, Drive, Tasks).\n"
+        "- BUSINESS_INFORMATION: User's business context (Anshu Computer & Tax Consultancy), CRM leads/appointments, client services (PF/GST/ITR), or Facebook Page marketing.\n"
+        "- PERSONAL_INFORMATION: Owner's personal details, family members, home address, personal phone/email (classify as LOOKUP, READ_ONLY, capability Research_Information/Profile_Memory, high confidence >= 0.85).\n"
+        "- SYSTEM_INFORMATION: BABU itself, architecture, logs, ADRs, health/uptime.\n"
+        "- CONVERSATION: Pure greeting, casual chitchat, thank-you, or conversational pleasantry.\n"
+        "- PUBLIC_INFORMATION: External public knowledge inquiry, web search, Wikipedia research, public news, weather, general facts.\n"
+        "\n"
+        "DEPARTMENT DEFINITIONS:\n"
+        "- information: General web search, information retrieval, quick facts, local profile/memory search.\n"
+        "- research: Explicit deep research requiring multi-source verification and citations.\n"
+        "- analysis: Data analysis, reasoning, or comparing data.\n"
+        "- writing: Summarization, report drafting, email text, response formatting.\n"
+        "- execution: Physical actions (email, calendar, docs, sheets, facebook, crm) or Workspace search.\n"
+        "- pa: Direct user response synthesis (always include 'pa').\n"
+        "\n"
+        "EXECUTION MODE DEFINITION:\n"
+        "- READ_ONLY: Informational/research query. No mutations.\n"
+        "- APPROVAL_REQUIRED: Mutation requested requiring user audit/approval.\n"
+        "- AUTO_EXECUTE: Scheduled or background tasks.\n"
+        "\n"
+        "JSON SCHEMA:\n"
+        "{\n"
+        '  "topology_source": "INTERNAL | EXTERNAL | BOTH",\n'
+        '  "topology_mode": "CHITCHAT | LOOKUP | ACTION | HYBRID",\n'
+        '  "mutation_type": "NONE | INTERNAL | EXTERNAL | BOTH",\n'
+        '  "domain": "BABU_SYSTEM | META | GOOGLE | TAX_COMPLIANCE | GENERAL",\n'
+        '  "demand_domains": ["USER | SYSTEM | BUSINESS"],\n'
+        '  "surface": "PAGE | INSTAGRAM | MESSENGER | GMAIL | CALENDAR | DOCS | SHEETS | TASKS | CODEBASE | DATABASE | SYSTEM",\n'
+        '  "planning_required": true | false,\n'
+        '  "requested_capabilities": [{"capability": "CapabilityName", "service": "ServiceName"}],\n'
+        '  "allowed_departments": ["list", "of", "required", "departments"],\n'
+        '  "allowed_actions": ["optional", "specific", "operations"],\n'
+        '  "execution_mode": "READ_ONLY | APPROVAL_REQUIRED | AUTO_EXECUTE",\n'
+        '  "confidence": 0.0 to 1.0,\n'
+        '  "system_query": true | false,\n'
+        '  "query_category": "COMMUNICATION | WORKSPACE | BUSINESS_INFORMATION | PERSONAL_INFORMATION | SYSTEM_INFORMATION | CONVERSATION | PUBLIC_INFORMATION"\n'
+        "}\n"
+        "\n"
+        "CRITICAL: Output ONLY valid raw JSON. No explanation, no markdown fences."
+    )
 
-def classify_intent(query: str, history_text: str = "", model_name: str = "groq/compound-mini") -> IntentPacket:
-    """Classify user query intent into a structured IntentPacket."""
+
+INTENT_CLASSIFIER_SYSTEM_PROMPT: str = _build_classifier_system_prompt()
+
+
+def _has_word(text: str, *words: str) -> bool:
+    """Return True if any whole word/phrase in *words* appears on word boundaries."""
+    if not text or not words:
+        return False
+    pattern = r"\b(?:" + "|".join(re.escape(w) for w in words) + r")\b"
+    return bool(re.search(pattern, text))
+
+
+def _resolve_capabilities_to_actions(
+    requested_capabilities: List[dict],
+    raw_actions: List[str],
+    domains: Set[str],
+    execution_mode: str,
+) -> List[str]:
+    """Deterministically resolve hierarchical (Capability, Service) requests into authorized operations."""
+    resolved: List[str] = list(raw_actions or [])
+    for item in requested_capabilities or []:
+        if not isinstance(item, dict):
+            continue
+        cap = item.get("capability")
+        svc = item.get("service")
+        if not cap:
+            continue
+        ops = CAPABILITY_REGISTRY.resolve_operations(
+            cap,
+            svc,
+            domains=domains,
+            only_enabled=True,
+            executor_kinds={"google_action"},
+        )
+        for op in ops:
+            if execution_mode == "READ_ONLY" and op.service_class != "A":
+                continue
+            if op.name not in resolved:
+                resolved.append(op.name)
+    # Filter to enabled operations in authorized domains
+    enabled_names = {op.name for op in CAPABILITY_REGISTRY.all_operations(only_enabled=True)}
+    authorized = derive_authorized_actions(domains, [a for a in resolved if a in enabled_names])
+    return list(dict.fromkeys(authorized))
+
+
+def _clone_packet_with(packet: IntentPacket, **updates: Any) -> IntentPacket:
+    """Create an updated IntentPacket without dropping topology, domain, or capability fields."""
+    return IntentPacket(
+        allowed_departments=updates.get("allowed_departments", list(packet.allowed_departments)),
+        allowed_actions=updates.get("allowed_actions", list(packet.allowed_actions)),
+        execution_mode=updates.get("execution_mode", packet.execution_mode),
+        confidence=updates.get("confidence", packet.confidence),
+        tokens=updates.get("tokens", packet.tokens),
+        model=updates.get("model", packet.model),
+        system_query=updates.get("system_query", packet.system_query),
+        query_category=updates.get("query_category", packet.query_category),
+        topology_source=updates.get("topology_source", packet.topology_source),
+        topology_mode=updates.get("topology_mode", packet.topology_mode),
+        mutation_type=updates.get("mutation_type", packet.mutation_type),
+        domain=updates.get("domain", packet.domain),
+        surface=updates.get("surface", packet.surface),
+        planning_required=updates.get("planning_required", packet.planning_required),
+        demand_domains=updates.get("demand_domains", set(packet.demand_domains)),
+        execution_shape=updates.get("execution_shape", packet.execution_shape),
+        approval_policy=updates.get("approval_policy", packet.approval_policy),
+        risk_level=updates.get("risk_level", packet.risk_level),
+        requested_capabilities=updates.get("requested_capabilities", list(packet.requested_capabilities)),
+    )
+
+
+def _assign_query_category(query: str, current_category: str, *, system_query: bool, force_lookup: bool = False) -> str:
+    """Deterministically normalize query_category from query signals without duplicating logic."""
+    lowered = query.lower()
+    if system_query or _has_word(lowered, "failures", "uptime", "upgrades", "upgrade", "adr", "tradeoff", "tradeoffs", "health dashboard"):
+        return "SYSTEM_INFORMATION"
+    if force_lookup or any(
+        k in lowered
+        for k in (
+            "anshu", "shubham", "swarnkar", "ash", "ssoni", "who am i", "who i am", "who i m", "who m i",
+            "my father", "my mother", "my brother", "my sibling", "my parents", "my cousin", "my background",
+            "my journey", "my education", "my career", "my email", "my phone", "my number", "my address",
+            "my location", "where i live", "tell me about me", "my profile", "my biography", "my bio",
+            "about me", "know about me",
+        )
+    ):
+        return "PERSONAL_INFORMATION"
+    if _has_word(lowered, "email", "emails", "gmail", "mail", "inbox") and _has_word(
+        lowered, "send", "draft", "write", "check", "search", "read", "fetch", "reply", "to", "regarding"
+    ):
+        return "COMMUNICATION"
+    if _has_word(lowered, "calendar", "meeting", "event", "schedule", "doc", "document", "sheet", "spreadsheet", "drive", "excel"):
+        return "WORKSPACE"
+    if _has_word(
+        lowered,
+        "facebook", "faceook", "fb", "instagram", "insta", "post", "posts", "comment", "comments",
+        "lead", "leads", "appointment", "followup", "client", "clients", "customer", "customers",
+        "invoice", "invoices", "payment", "payments", "transaction", "transactions", "sales",
+        "earnings", "revenue", "profit", "profits", "ledger", "ledgers", "pf claim", "pf claims",
+        "uan consolidation", "kyc correction", "joint declaration", "gst registration", "gstr-1", "gstr-3b",
+    ):
+        is_general = any(g in lowered for g in ("what is", "how to", "definition", "explain", "tutorial", "general process")) and not _has_word(
+            lowered, "facebook", "faceook", "fb", "post", "lead", "appointment"
+        )
+        return "PUBLIC_INFORMATION" if is_general else "BUSINESS_INFORMATION"
+    if any(k in lowered for k in ("search", "who is", "what is", "when did", "where is", "how does", "news", "weather", "wikipedia", "tavily", "google", "history of", "explain", "current affairs")):
+        return "PUBLIC_INFORMATION"
+    valid_cats = {
+        "COMMUNICATION", "WORKSPACE", "BUSINESS_INFORMATION", "PERSONAL_INFORMATION",
+        "SYSTEM_INFORMATION", "CONVERSATION", "PUBLIC_INFORMATION",
+    }
+    return current_category if current_category in valid_cats else "PUBLIC_INFORMATION"
+
+
+def classify_intent(query: str, history_text: str = "", model_name: str = "openai/gpt-oss-20b") -> IntentPacket:
+    """Classify user query intent into a structured IntentPacket using hierarchical capability routing."""
     t = query.lower().strip()
-    
-    # 1. Rule-based fast-track bypass for greetings, short chitchat, and stats commands
-    greetings = {"hi", "hello", "hey", "good morning", "good afternoon", "good evening", "how are you", "help", "clear", "stats", "model"}
-    is_greeting = (
-        t in greetings 
-        or len(t) < 15 
-        or any(t.startswith(g) for g in ("hi ", "hello ", "hey ", "good morning", "good afternoon", "good evening"))
-    ) and not any(k in t for k in ("email", "mail", "post", "facebook", "doc", "sheet", "drive", "lead", "appointment", "event", "task", "pf", "itr", "gst", "tax", "report", "client", "customer", "delete"))
+    t_norm = re.sub(r"[?!.,]+", "", t.removeprefix("/").removeprefix("!")).strip()
 
-    if is_greeting:
+    # 1. Exact pure-greeting fast-track (never traps short commands or greeting-prefixed requests)
+    pure_greetings = {
+        "hi", "hello", "hey", "yo", "good morning", "good afternoon", "good evening",
+        "how are you", "how's it going", "how you doing", "how doing",
+        "hi buddy", "hey buddy", "hello buddy", "hi babu", "hey babu", "hello babu",
+        "help", "clear", "stats", "model",
+    }
+    if t_norm in pure_greetings:
         print("[INTENT CLASSIFIER] Fast-track classification: CHORE / GREETING", flush=True)
         return IntentPacket(
             allowed_departments=["information", "pa"],
@@ -457,53 +548,48 @@ def classify_intent(query: str, history_text: str = "", model_name: str = "groq/
             surface="SYSTEM",
             planning_required=False,
             demand_domains={"USER"},
-            execution_shape="CLASS_A"
+            execution_shape="CLASS_A",
         )
 
     # 1b. Rule-based programmatic override: force lookup when query contains personal data references
-    # The LLM (small model) frequently ignores this for email/phone/name/address patterns
     _personal_data_markers = (
         "my official mail", "my official email", "official mail", "official email",
         "my personal mail", "my personal email", "personal mail", "personal email",
         "my phone", "my number", "my mobile", "my address", "my name", "my nickname",
         "my email", "my mail", "to my mail", "to my email", "my mother",
         "my father", "my family", "my parents", "my brother", "my sister",
-        "my sibling", "my profile", "who am i", "my boss", "leave", "boss",
+        "my sibling", "my profile", "who am i", "who i am", "who i m", "my boss",
     )
-    _force_lookup = any(marker in t for marker in _personal_data_markers)
+    _force_lookup = any(marker in t for marker in _personal_data_markers) or _has_word(t, "on leave", "apply for leave")
 
-    # Deterministic governance must not disappear when an inference provider is
-    # unavailable.  High-confidence execution classes are therefore identified
-    # before the optional semantic classifier runs.
+    # Deterministic governance must not disappear when an inference provider is unavailable.
     detected_action = None
-    _fb_markers = ("facebook", "faceook", "fb", "meta", "page")
-    _has_fb = any(m in t for m in _fb_markers)
-    if _has_fb and any(k in t for k in ("comment", "comments", "feed", "activity", "review", "reviews")):
+    _has_negation_or_howto = any(p in t for p in ("don't ", "do not ", "how to ", "why did ", "never "))
+    _has_fb = _has_word(t, "facebook", "faceook", "fb", "meta page", "fb page", "facebook page")
+    if _has_fb and _has_word(t, "comment", "comments", "feed", "activity", "review", "reviews"):
         detected_action = "read_facebook_comments"
-    elif _has_fb and any(k in t for k in ("post", "posts", "update", "updates", "wall")) and any(kw in t for kw in ("check", "read", "fetch", "get", "recent", "list", "latest", "show")):
+    elif _has_fb and _has_word(t, "post", "posts", "update", "updates", "wall") and _has_word(
+        t, "check", "read", "fetch", "get", "recent", "list", "latest", "show"
+    ):
         detected_action = "read_facebook_posts"
-    elif "send" in t and ("email" in t or "mail" in t):
+    elif not _has_negation_or_howto and _has_word(t, "send") and _has_word(t, "email", "mail"):
         detected_action = "send_email"
-    elif "create" in t and "event" in t:
+    elif not _has_negation_or_howto and _has_word(t, "create", "schedule") and _has_word(t, "event", "meeting"):
         detected_action = "create_event"
-    elif "create" in t and ("document" in t or "doc" in t):
+    elif not _has_negation_or_howto and _has_word(t, "create") and _has_word(t, "document", "doc"):
         detected_action = "create_doc"
-    elif _has_fb and any(kw in t for kw in ("post", "publish", "share", "upload")):
+    elif not _has_negation_or_howto and _has_fb and _has_word(t, "post", "publish", "share", "upload"):
         detected_action = "post_to_facebook"
-    elif ("save" in t or "upload" in t) and ("drive" in t or "google drive" in t or "report" in t):
+    elif not _has_negation_or_howto and _has_word(t, "save", "upload") and _has_word(t, "drive", "google drive", "report"):
         detected_action = "upload_to_drive"
 
     if detected_action:
-        is_read_action = detected_action in ("read_facebook_comments", "read_facebook_posts", "search_sheet", "search_gmail")
+        spec = CAPABILITY_REGISTRY.get_operation(detected_action)
+        is_read_action = bool(spec and spec.service_class == "A")
         is_fb_action = "facebook" in detected_action
-        scheduled = any(marker in t for marker in ("scheduled", "daily", "automatically", "background"))
-        try:
-            from babu.bot import is_system_aware_query
-        except ImportError:
-            from bot import is_system_aware_query
-        
+        scheduled = _has_word(t, "scheduled", "daily", "automatically", "background")
         is_sys = is_system_aware_query(query)
-        target_domain = "SYSTEM" if is_sys else ("BUSINESS" if is_fb_action else "USER")
+        target_domain = "SYSTEM" if is_sys else (spec.domain if spec else ("BUSINESS" if is_fb_action else "USER"))
         if detected_action in ("send_email", "search_gmail"):
             detected_category = "COMMUNICATION"
         elif detected_action in ("create_event", "create_doc", "upload_to_drive", "search_sheet"):
@@ -517,6 +603,7 @@ def classify_intent(query: str, history_text: str = "", model_name: str = "groq/
         else:
             detected_category = "WORKSPACE"
 
+        requested_caps = [{"capability": spec.capability, "service": spec.service}] if spec else []
         packet = IntentPacket(
             allowed_departments=["information", "writing", "execution", "pa"],
             allowed_actions=[detected_action],
@@ -535,13 +622,14 @@ def classify_intent(query: str, history_text: str = "", model_name: str = "groq/
             demand_domains={target_domain},
             execution_shape="CLASS_A" if is_read_action else "CLASS_B",
             risk_level="LOW" if is_read_action else "MEDIUM",
-            approval_policy="AUTO" if is_read_action else ("AUTO" if scheduled else "APPROVAL_REQUIRED")
+            approval_policy="AUTO" if is_read_action else ("AUTO" if scheduled else "APPROVAL_REQUIRED"),
+            requested_capabilities=requested_caps,
         )
         if is_sys and not is_read_action:
             packet.execution_mode = "APPROVAL_REQUIRED"
         return packet
 
-    if any(marker in t for marker in ("email", "emails", "gmail", "mail")) and any(marker in t for marker in ("check", "search", "find", "recent", "updates", "summarize")):
+    if _has_word(t, "email", "emails", "gmail", "mail") and _has_word(t, "check", "search", "find", "recent", "updates", "summarize"):
         return IntentPacket(
             allowed_departments=["information", "execution", "writing", "pa"],
             allowed_actions=["search_gmail"],
@@ -550,11 +638,12 @@ def classify_intent(query: str, history_text: str = "", model_name: str = "groq/
             tokens={"prompt": 0, "completion": 0, "total": 0},
             model="rules_engine",
             query_category="COMMUNICATION",
+            requested_capabilities=[{"capability": "Communication", "service": "Gmail"}],
         )
 
     # 1c. Ambiguous / Vague directive gate -> trigger low-confidence clarification
     _vague_patterns = ("take care of this", "handle it", "you know what to do", "do the thing", "do this thing", "take care of that")
-    if any(p in t for p in _vague_patterns) and not any(k in t for k in ("email", "mail", "post", "facebook", "doc", "sheet", "drive", "lead", "appointment", "event", "task")):
+    if any(p in t for p in _vague_patterns) and not _has_word(t, "email", "mail", "post", "facebook", "doc", "sheet", "drive", "lead", "appointment", "event", "task"):
         return IntentPacket(
             allowed_departments=["pa"],
             allowed_actions=[],
@@ -563,10 +652,10 @@ def classify_intent(query: str, history_text: str = "", model_name: str = "groq/
             tokens={"prompt": 0, "completion": 0, "total": 0},
             model="clarification_gate",
             query_category="CONVERSATION",
-            planning_required=False
+            planning_required=False,
         )
 
-    # 2. LLM-based robust classification
+    # 2. LLM-based hierarchical capability classification
     from langchain_core.messages import SystemMessage, HumanMessage
     try:
         try:
@@ -574,12 +663,11 @@ def classify_intent(query: str, history_text: str = "", model_name: str = "groq/
         except ImportError:
             from bot import invoke_with_fallback
 
-        # Dynamic loading and injection of governance classification negative constraints
         try:
             from memory import get_anti_pattern_rules
         except ImportError:
             from .memory import get_anti_pattern_rules
-            
+
         gov_rules = get_anti_pattern_rules("governance.classification")
         system_prompt = INTENT_CLASSIFIER_SYSTEM_PROMPT
         if gov_rules:
@@ -593,65 +681,71 @@ def classify_intent(query: str, history_text: str = "", model_name: str = "groq/
         response = invoke_with_fallback(
             [SystemMessage(content=system_prompt), HumanMessage(content=user_content)],
             model_name=model_name,
-            temp=0.0,  # Highly deterministic
+            temp=0.0,
         )
         raw_text = response.content.strip()
         data = _extract_json(raw_text)
         packet = IntentPacket.from_dict(data)
+
+        # Level 2 deterministic capability -> operation resolution
+        if packet.requested_capabilities:
+            resolved_actions = _resolve_capabilities_to_actions(
+                packet.requested_capabilities,
+                packet.allowed_actions,
+                packet.demand_domains,
+                packet.execution_mode,
+            )
+            packet = _clone_packet_with(packet, allowed_actions=resolved_actions)
+
         # Programmatic override: ensure lookup/information is present if personal data is referenced
-        if _force_lookup and not packet.lookup:
-            print("[INTENT CLASSIFIER] Programmatic override: forcing information department due to personal data reference in query.", flush=True)
+        if _force_lookup:
             allowed_depts = list(packet.allowed_departments)
-            if "information" not in allowed_depts:
-                allowed_depts.append("information")
-            if "execution" not in allowed_depts:
-                allowed_depts.append("execution")
+            if not packet.lookup:
+                print("[INTENT CLASSIFIER] Programmatic override: forcing information department due to personal data reference in query.", flush=True)
+                if "information" not in allowed_depts:
+                    allowed_depts.append("information")
+                if "execution" not in allowed_depts:
+                    allowed_depts.append("execution")
             allowed_actions = list(packet.allowed_actions)
             for act in ("search_sheet", "search_gmail"):
                 if act not in allowed_actions:
                     allowed_actions.append(act)
-            packet = IntentPacket(
+            packet = _clone_packet_with(
+                packet,
                 allowed_departments=allowed_depts,
                 allowed_actions=allowed_actions,
-                execution_mode=packet.execution_mode,
-                confidence=packet.confidence,
-                system_query=packet.system_query
+                confidence=max(float(packet.confidence or 0.0), 0.85),
             )
-        
-        # Programmatic cleanup: if execution_mode is READ_ONLY and the query does not ask to search workspace (sheets/gmail/doc),
-        # remove 'execution' from allowed_departments and clear allowed_actions to prevent planner hallucination of actions.
-        workspace_keywords = ["sheet", "spreadsheet", "gmail", "mail", "email", "doc", "document", "drive", "google"]
-        has_workspace_ref = any(kw in query.lower() for kw in workspace_keywords)
-        
+
+        # Programmatic cleanup: strip execution when READ_ONLY has no workspace reference
+        has_workspace_ref = _has_word(
+            query.lower(),
+            "sheet", "sheets", "spreadsheet", "spreadsheets", "gmail", "mail", "email",
+            "doc", "document", "drive", "google", "calendar", "event", "task",
+        )
         if packet.execution_mode == "READ_ONLY" and not has_workspace_ref:
             allowed_depts = [d for d in packet.allowed_departments if d != "execution"]
             if not allowed_depts:
                 allowed_depts = ["information", "pa"]
-            packet = IntentPacket(
+            packet = _clone_packet_with(
+                packet,
                 allowed_departments=allowed_depts,
                 allowed_actions=[],
                 execution_mode="READ_ONLY",
-                confidence=packet.confidence,
-                system_query=packet.system_query
             )
+
         try:
             from babu.services import extract_tokens
         except ImportError:
             from services import extract_tokens
         packet.tokens = extract_tokens(response)
         packet.model = model_name
-        
-        # Programmatic check for system query keyword matches using unified check
-        try:
-            from babu.bot import is_system_aware_query
-        except ImportError:
-            from bot import is_system_aware_query
-            
+
         if is_system_aware_query(query):
             packet.system_query = True
             has_execution = "execution" in packet.allowed_departments and len(packet.allowed_actions) > 0
             if has_execution:
-                packet.execution_mode = "APPROVAL_REQUIRED"  # Enforce approval check for safety
+                packet.execution_mode = "APPROVAL_REQUIRED"
             else:
                 packet.execution_mode = "READ_ONLY"
                 packet.allowed_actions = []
@@ -659,40 +753,24 @@ def classify_intent(query: str, history_text: str = "", model_name: str = "groq/
                 if "pa" not in allowed_depts:
                     allowed_depts.append("pa")
                 packet.allowed_departments = allowed_depts
-            
-        # Programmatic query category overrides
-        lowered = query.lower()
-        if packet.system_query or any(k in lowered for k in ("failures", "uptime", "upgrades", "upgrade", "adr", "tradeoff", "tradeoffs", "health dashboard")):
-            packet.query_category = "SYSTEM_INFORMATION"
-        elif any(k in lowered for k in ("anshu", "shubham", "swarnkar", "ash", "ssoni", "who am i", "who i am", "who i m", "who m i", "my father", "my mother", "my brother", "my sibling", "my parents", "my cousin", "my background", "my journey", "my education", "my career", "my email", "my phone", "my number", "my address", "my location", "where i live", "tell me about me", "my profile", "my biography", "my bio", "about me", "know about me")):
-            packet.query_category = "PERSONAL_INFORMATION"
-        elif any(k in lowered for k in ("email", "gmail", "mail", "inbox")) and any(k in lowered for k in ("send", "draft", "write", "check", "search", "read", "fetch", "reply", "to", "regarding")):
-            packet.query_category = "COMMUNICATION"
-        elif any(k in lowered for k in ("calendar", "meeting", "event", "schedule", "doc", "document", "sheet", "spreadsheet", "drive", "excel")):
-            packet.query_category = "WORKSPACE"
-        elif any(k in lowered for k in ("facebook", "faceook", "fb", "instagram", "insta", "post", "posts", "comment", "comments", "lead", "leads", "appointment", "followup", "client", "clients", "customer", "customers", "invoice", "invoices", "payment", "payments", "transaction", "transactions", "sales", "earnings", "revenue", "profit", "profits", "ledger", "ledgers", "pf claim", "pf claims", "uan consolidation", "kyc correction", "joint declaration", "gst registration", "gstr-1", "gstr-3b")):
-            is_general = any(g in lowered for g in ("what is", "how to", "definition", "explain", "tutorial", "general process")) and not any(f in lowered for f in ("facebook", "faceook", "fb", "post", "lead", "appointment"))
-            if not is_general:
-                packet.query_category = "BUSINESS_INFORMATION"
-            else:
-                packet.query_category = "PUBLIC_INFORMATION"
-        elif any(k in lowered for k in ("search", "who is", "what is", "when did", "where is", "how does", "news", "weather", "wikipedia", "tavily", "google", "history of", "explain", "current affairs")):
-            packet.query_category = "PUBLIC_INFORMATION"
-        elif getattr(packet, "query_category", "") in ("COMMUNICATION", "WORKSPACE", "BUSINESS_INFORMATION", "PERSONAL_INFORMATION", "SYSTEM_INFORMATION", "CONVERSATION", "PUBLIC_INFORMATION"):
-            pass
-        else:
-            packet.query_category = "PUBLIC_INFORMATION"
 
-        print(f"[INTENT CLASSIFIER] Classified: allowed_depts={packet.allowed_departments}, allowed_actions={packet.allowed_actions}, mode={packet.execution_mode}, conf={packet.confidence}, sys_query={packet.system_query}, query_category={packet.query_category}", flush=True)
+        packet.query_category = _assign_query_category(
+            query,
+            getattr(packet, "query_category", "PUBLIC_INFORMATION"),
+            system_query=packet.system_query,
+        )
+
+        print(
+            f"[INTENT CLASSIFIER] Classified: allowed_depts={packet.allowed_departments}, "
+            f"allowed_actions={packet.allowed_actions}, mode={packet.execution_mode}, "
+            f"conf={packet.confidence}, sys_query={packet.system_query}, query_category={packet.query_category}",
+            flush=True,
+        )
         return packet
     except Exception as e:
         print(f"[INTENT CLASSIFIER] Failed to classify intent: {e}. Defaulting to READ_ONLY fallback.", flush=True)
         default_depts = ["information", "pa"] if _force_lookup else ["pa"]
         default_actions = ["search_sheet", "search_gmail"] if _force_lookup else []
-        try:
-            from babu.bot import is_system_aware_query
-        except ImportError:
-            from bot import is_system_aware_query
         is_sys = is_system_aware_query(query)
         packet = IntentPacket(
             allowed_departments=default_depts,
@@ -701,25 +779,14 @@ def classify_intent(query: str, history_text: str = "", model_name: str = "groq/
             confidence=0.75 if _force_lookup else 0.5,
             tokens={"prompt": 0, "completion": 0, "total": 0},
             model=model_name,
-            system_query=is_sys
+            system_query=is_sys,
         )
-        lowered = query.lower()
-        if is_sys or any(k in lowered for k in ("failures", "uptime", "upgrades", "upgrade", "adr", "tradeoff", "tradeoffs", "health dashboard")):
-            packet.query_category = "SYSTEM_INFORMATION"
-        elif _force_lookup or any(k in lowered for k in ("anshu", "shubham", "swarnkar", "ash", "ssoni", "who am i", "who i am", "who i m", "who m i", "my father", "my mother", "my brother", "my sibling", "my parents", "my cousin", "my background", "my journey", "my education", "my career", "my email", "my phone", "my number", "my address", "my location", "where i live", "tell me about me", "my profile", "my biography", "my bio", "about me", "know about me")):
-            packet.query_category = "PERSONAL_INFORMATION"
-        elif any(k in lowered for k in ("email", "gmail", "mail", "inbox")):
-            packet.query_category = "COMMUNICATION"
-        elif any(k in lowered for k in ("calendar", "meeting", "event", "doc", "sheet", "drive")):
-            packet.query_category = "WORKSPACE"
-        elif any(k in lowered for k in ("facebook", "faceook", "fb", "instagram", "insta", "post", "posts", "comment", "comments", "lead", "leads", "appointment", "followup", "client", "clients", "customer", "customers", "invoice", "invoices", "payment", "payments", "transaction", "transactions", "sales", "earnings", "revenue", "profit", "profits", "ledger", "ledgers", "pf claim", "pf claims", "uan consolidation", "kyc correction", "joint declaration", "gst registration", "gstr-1", "gstr-3b")):
-            is_general = any(g in lowered for g in ("what is", "how to", "definition", "explain", "tutorial", "general process")) and not any(f in lowered for f in ("facebook", "faceook", "fb", "post", "lead", "appointment"))
-            if not is_general:
-                packet.query_category = "BUSINESS_INFORMATION"
-            else:
-                packet.query_category = "PUBLIC_INFORMATION"
-        else:
-            packet.query_category = "PUBLIC_INFORMATION"
+        packet.query_category = _assign_query_category(
+            query,
+            "PUBLIC_INFORMATION",
+            system_query=is_sys,
+            force_lookup=_force_lookup,
+        )
         return packet
 
 # ---------------------------------------------------------------------------
@@ -1148,41 +1215,7 @@ def _build_research_report_graph(
     )
 
 
-def get_allowed_boundaries(intent_packet_dict: dict) -> tuple[set[str], set[str]]:
-    """Dynamically resolve allowed departments and allowed actions based on intent packet."""
-    allowed_depts = intent_packet_dict.get("allowed_departments")
-    allowed_actions = intent_packet_dict.get("allowed_actions")
-
-    if allowed_depts is None:
-        # Fallback to reconstructing from legacy boolean flags for backward compatibility
-        allowed_depts = ["pa"]
-        if intent_packet_dict.get("lookup") or intent_packet_dict.get("websearch"):
-            allowed_depts.extend(["information", "execution"])
-        if intent_packet_dict.get("research"):
-            allowed_depts.extend(["research", "information", "execution"])
-        if intent_packet_dict.get("generate") or intent_packet_dict.get("writer"):
-            allowed_depts.extend(["analysis", "writing"])
-        if intent_packet_dict.get("execute"):
-            allowed_depts.extend(["execution"])
-        allowed_depts = list(dict.fromkeys(allowed_depts))
-
-    if allowed_actions is None:
-        if intent_packet_dict.get("execute"):
-            allowed_actions = [
-                "send_email", "create_event", "log_to_sheet", "create_doc", 
-                "search_sheet", "copy_photos_to_drive", "copy_contacts_to_drive", 
-                "send_slack", "create_task", "search_image", "search_gmail",
-                "post_to_facebook", "generate_image", "upload_to_drive"
-            ]
-        else:
-            allowed_actions = ["search_sheet", "search_gmail"]
-
-    allowed_depts_set = set(allowed_depts)
-    allowed_depts_set.add("pa")
-    # Dynamically allow all helper non-mutating departments so the planner can
-    # utilize them for research, retrieval, reasoning, and synthesis as needed.
-    allowed_depts_set.update({"information", "research", "analysis", "writing", "pa"})
-    return allowed_depts_set, set(allowed_actions)
+# get_allowed_boundaries is imported from capability_registry (single source of truth)
 
 
 COMPILED_BRAIN_CONTEXT: Optional[str] = None
@@ -1472,8 +1505,12 @@ def plan_goal(
         return _build_fallback_graph(query, goal_id=goal_id, goal_type=goal_type, planner_status="VALIDATION_ERROR", intent_packet=intent_packet.to_dict() if intent_packet else None)
 
     valid_dept_names = set(DEPARTMENTS.keys())
+    valid_task_ids = {
+        t.get("task_id")
+        for t in raw_tasks
+        if t.get("task_id") and t.get("department") in valid_dept_names
+    }
     tasks: List[TaskDTO] = []
-    seen_ids: set = set()
 
     for t in raw_tasks:
         task_id: str = t.get("task_id", "")
@@ -1488,8 +1525,8 @@ def plan_goal(
             print(f"[PLANNER] Skipping task {task_id}: unknown department '{department}'")
             continue
 
-        # Filter depends_on to only reference known task_ids
-        depends_on = [dep for dep in depends_on if dep in seen_ids]
+        # Filter depends_on to valid DAG task_ids (allows forward edges; validate_dag checks cycles)
+        depends_on = [dep for dep in depends_on if dep in valid_task_ids and dep != task_id]
 
         # Determine initial state
         state = TaskState.READY if not depends_on else TaskState.PENDING
@@ -1531,7 +1568,6 @@ def plan_goal(
                 compliance_checklist=compliance_checklist,
             )
         )
-        seen_ids.add(task_id)
 
     if not tasks:
         print("[PLANNER] All tasks filtered out — using fallback")

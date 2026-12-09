@@ -1364,7 +1364,7 @@ def _is_approval_message(text: str) -> bool:
 
 def _is_reject_message(text: str) -> bool:
     t = (text or "").strip().lower()
-    return t in {"0", "2", "no", "cancel", "reject", "stop"}
+    return t in {"0", "no", "cancel", "reject", "stop"}
 
 
 # â”€â”€ Nodes â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -5169,6 +5169,21 @@ class HealthHandler(BaseHTTPRequestHandler):
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.end_headers()
                 self.wfile.write(CHAT_HTML.encode())
+            elif path in ("/privacy_policy", "/privacy_policy.html", "/privacy-policy"):
+                policy_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "privacy_policy.html")
+                if not os.path.exists(policy_path):
+                    policy_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "privacy_policy.html")
+                if os.path.exists(policy_path):
+                    with open(policy_path, "r", encoding="utf-8") as f:
+                        content = f.read()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self._cors()
+                    self.end_headers()
+                    self.wfile.write(content.encode("utf-8"))
+                else:
+                    self.send_response(404)
+                    self.end_headers()
             elif path == "/api/chat/status":
                 if not self._is_authenticated():
                     err = json.dumps({"error": "unauthorized", "message": "Valid API token required"}).encode("utf-8")
@@ -5362,6 +5377,54 @@ class HealthHandler(BaseHTTPRequestHandler):
             except Exception as e:
                 err = json.dumps({"error": str(e)}).encode()
                 self.send_response(500)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(err)))
+                self._cors()
+                self.end_headers()
+                self.wfile.write(err)
+            return
+
+        elif self.path == "/api/crm/lead/add":
+            if not self._is_authenticated():
+                err = json.dumps({"error": "unauthorized", "message": "Valid API token required"}).encode("utf-8")
+                self.send_response(401)
+                self.send_header("Content-Type", "application/json")
+                self._cors()
+                self.end_headers()
+                self.wfile.write(err)
+                return
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                body = json.loads(self.rfile.read(length))
+                name = str(body.get("name", "")).strip()
+                phone = str(body.get("phone", "")).strip()
+                service = str(body.get("service", "General")).strip()
+                notes = str(body.get("notes", "Added via Babu Android App")).strip()
+                
+                try:
+                    from .crm_service import ingest_lead
+                except ImportError:
+                    from crm_service import ingest_lead
+                    
+                lead_id = ingest_lead(
+                    name=name or "Walk-in Client",
+                    channel="WALK_IN_MOBILE",
+                    user_message=f"Manual intake for {service}",
+                    assistant_reply="Lead recorded successfully via Babu Android App",
+                    contact_info=phone if phone else None,
+                    source_ref="mobile_walkin",
+                    notes=notes
+                )
+                resp = json.dumps({"status": "success", "lead_id": lead_id}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(resp)))
+                self._cors()
+                self.end_headers()
+                self.wfile.write(resp)
+            except Exception as e:
+                err = json.dumps({"error": str(e)}).encode()
+                self.send_response(400)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(err)))
                 self._cors()
@@ -5783,14 +5846,26 @@ class HealthHandler(BaseHTTPRequestHandler):
             with _pending_actions_lock:
                 pending = _pending_actions.get(sid)
 
-            if pending and is_generic_approve:
-                action = pending.get("action", "")
+            is_class_c_pending = False
+            pending_stage = "approval"
+            if pending:
                 try:
                     from .auditor import get_service_class
                 except ImportError:
                     from auditor import get_service_class
-                is_class_c = (get_service_class(action) == "C") if action else False
-                stage = pending.get("stage", "approval")
+                p_action = pending.get("action", "")
+                is_class_c_pending = (get_service_class(p_action) == "C") if p_action else False
+                pending_stage = pending.get("stage", "approval")
+
+            is_stage2_confirm = bool(
+                pending and is_class_c_pending and pending_stage == "confirmation"
+                and msg.lower().strip() in ("confirm", "2", "yes", "proceed")
+            )
+
+            if pending and (is_generic_approve or is_stage2_confirm):
+                action = pending.get("action", "")
+                is_class_c = is_class_c_pending
+                stage = pending_stage
                 
                 if is_class_c and stage == "approval":
                     pending["stage"] = "confirmation"
@@ -6743,19 +6818,19 @@ def classify_review_intent(text: str) -> Optional[str]:
         
     words = text_clean.split()
     
-    # 1. Exact or substring checks (very fast)
+    # 1. Exact or word-boundary phrase checks (avoids 'yesterday' matching 'yes')
     approve_phrases = ["approve and publish", "approve & publish", "approve post", "publish post", "publish the post", "approve draft", "publish draft", "yes", "confirm", "publish", "approve"]
     cancel_phrases = ["cancel post", "cancel draft", "discard post", "discard draft", "cancel", "discard"]
     change_phrases = ["change topic", "change the topic", "regenerate post", "regenerate draft", "change topic of post", "change details", "regenerate", "change"]
     
     for t in approve_phrases:
-        if t in text_clean:
+        if re.search(rf"\b{re.escape(t)}\b", text_clean):
             return "approve"
     for t in cancel_phrases:
-        if t in text_clean:
+        if re.search(rf"\b{re.escape(t)}\b", text_clean):
             return "cancel"
     for t in change_phrases:
-        if t in text_clean:
+        if re.search(rf"\b{re.escape(t)}\b", text_clean):
             return "change_topic"
             
     # 2. Fuzzy match single words (distance threshold of 1 or 2 characters)

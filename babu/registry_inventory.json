@@ -1,0 +1,1587 @@
+{
+  "1_registered_tools": {
+    "planner_domain_registry": {},
+    "auditor_domain_registry": {},
+    "auditor_supported_actions": [],
+    "universal_lookups": [],
+    "e0_execution_boundaries": [
+      "bulk_delete",
+      "copy_contacts_to_drive",
+      "copy_photos_to_drive",
+      "create_calendar_event",
+      "create_doc",
+      "create_event",
+      "create_task",
+      "crm_book_appointment",
+      "crm_query_leads",
+      "crm_update_lead",
+      "delete_document",
+      "delete_event",
+      "delete_spreadsheet",
+      "generate_image",
+      "log_to_sheet",
+      "mass_update",
+      "memory_stats",
+      "post_to_facebook",
+      "read_facebook_comments",
+      "read_facebook_posts",
+      "reply_facebook_comment",
+      "search_gmail",
+      "search_image",
+      "search_sheet",
+      "send_email",
+      "send_slack",
+      "system_diagnostics",
+      "system_status",
+      "upload_to_drive"
+    ],
+    "total_unique_registered_names": 29,
+    "implemented_registered_names": [
+      "copy_contacts_to_drive",
+      "copy_photos_to_drive",
+      "create_calendar_event",
+      "create_doc",
+      "create_event",
+      "create_task",
+      "crm_book_appointment",
+      "crm_query_leads",
+      "crm_update_lead",
+      "generate_image",
+      "log_to_sheet",
+      "memory_stats",
+      "post_to_facebook",
+      "read_facebook_comments",
+      "read_facebook_posts",
+      "reply_facebook_comment",
+      "search_gmail",
+      "search_image",
+      "search_sheet",
+      "send_email",
+      "system_diagnostics",
+      "system_status",
+      "upload_to_drive"
+    ],
+    "department_only_registered_names": []
+  },
+  "2_execution_entrypoints_and_workers": {
+    "execute_google_action_handlers": {
+      "send_email": {
+        "canonical_action": "send_email",
+        "aliases": [],
+        "line": 961,
+        "param_keys_read": [
+          "to",
+          "subject",
+          "body",
+          "image_path",
+          "file_path"
+        ],
+        "called_functions": [
+          "send_gmail"
+        ],
+        "imported_modules": [],
+        "target_signature": {
+          "module": "google_service.py",
+          "line": 176,
+          "is_async": false,
+          "required_args": [
+            "to",
+            "subject",
+            "body"
+          ],
+          "optional_args": [
+            "image_path"
+          ],
+          "docstring": "Send an email on behalf of the user using the Gmail API, optionally attaching a file (e.g. image, PDF)."
+        }
+      },
+      "generate_image": {
+        "canonical_action": "generate_image",
+        "aliases": [],
+        "line": 994,
+        "param_keys_read": [
+          "prompt"
+        ],
+        "called_functions": [
+          "generate_flux_graphic"
+        ],
+        "imported_modules": [
+          "social_media"
+        ],
+        "target_signature": null
+      },
+      "create_event": {
+        "canonical_action": "create_event",
+        "aliases": [
+          "create_calendar_event"
+        ],
+        "line": 1009,
+        "param_keys_read": [
+          "title",
+          "date",
+          "time",
+          "duration",
+          "description"
+        ],
+        "called_functions": [
+          "create_calendar_event"
+        ],
+        "imported_modules": [],
+        "target_signature": {
+          "module": "google_service.py",
+          "line": 234,
+          "is_async": false,
+          "required_args": [
+            "title",
+            "date",
+            "time"
+          ],
+          "optional_args": [
+            "duration",
+            "description"
+          ],
+          "docstring": "Create an event on the user's main Google Calendar."
+        }
+      },
+      "log_to_sheet": {
+        "canonical_action": "log_to_sheet",
+        "aliases": [],
+        "line": 1017,
+        "param_keys_read": [
+          "sheet_name",
+          "data"
+        ],
+        "called_functions": [
+          "log_to_sheet"
+        ],
+        "imported_modules": [],
+        "target_signature": {
+          "module": "google_service.py",
+          "line": 329,
+          "is_async": false,
+          "required_args": [
+            "sheet_name",
+            "data"
+          ],
+          "optional_args": [],
+          "docstring": "Search for an existing Google Sheet by name, create it if not found, and append data columns."
+        }
+      },
+      "create_doc": {
+        "canonical_action": "create_doc",
+        "aliases": [],
+        "line": 1024,
+        "param_keys_read": [
+          "title",
+          "content"
+        ],
+        "called_functions": [
+          "create_doc"
+        ],
+        "imported_modules": [],
+        "target_signature": {
+          "module": "google_service.py",
+          "line": 420,
+          "is_async": false,
+          "required_args": [
+            "title",
+            "content"
+          ],
+          "optional_args": [],
+          "docstring": "Create a Google Doc with title and content in user's Drive."
+        }
+      },
+      "create_task": {
+        "canonical_action": "create_task",
+        "aliases": [],
+        "line": 1029,
+        "param_keys_read": [
+          "title",
+          "due_date",
+          "notes"
+        ],
+        "called_functions": [
+          "create_google_task"
+        ],
+        "imported_modules": [],
+        "target_signature": {
+          "module": "google_service.py",
+          "line": 489,
+          "is_async": false,
+          "required_args": [
+            "title"
+          ],
+          "optional_args": [
+            "due_date",
+            "notes"
+          ],
+          "docstring": "Create a task on the user's default Google Tasks list."
+        }
+      },
+      "copy_photos_to_drive": {
+        "canonical_action": "copy_photos_to_drive",
+        "aliases": [],
+        "line": 1035,
+        "param_keys_read": [
+          "category",
+          "folder_name"
+        ],
+        "called_functions": [
+          "copy_google_photos_to_drive"
+        ],
+        "imported_modules": [],
+        "target_signature": {
+          "module": "google_service.py",
+          "line": 534,
+          "is_async": false,
+          "required_args": [
+            "category",
+            "folder_name"
+          ],
+          "optional_args": [],
+          "docstring": "Copy documents (ID cards/docs) or videos from Google Photos to Google Drive."
+        }
+      },
+      "copy_contacts_to_drive": {
+        "canonical_action": "copy_contacts_to_drive",
+        "aliases": [],
+        "line": 1040,
+        "param_keys_read": [
+          "sheet_name"
+        ],
+        "called_functions": [
+          "copy_google_contacts_to_drive"
+        ],
+        "imported_modules": [],
+        "target_signature": {
+          "module": "google_service.py",
+          "line": 643,
+          "is_async": false,
+          "required_args": [],
+          "optional_args": [
+            "sheet_name"
+          ],
+          "docstring": "Fetch all user contacts using Google People API and write them to a Google Sheet."
+        }
+      },
+      "search_sheet": {
+        "canonical_action": "search_sheet",
+        "aliases": [],
+        "line": 1044,
+        "param_keys_read": [
+          "sheet_name",
+          "query"
+        ],
+        "called_functions": [
+          "search_google_sheet"
+        ],
+        "imported_modules": [],
+        "target_signature": {
+          "module": "google_service.py",
+          "line": 730,
+          "is_async": false,
+          "required_args": [
+            "sheet_name",
+            "query"
+          ],
+          "optional_args": [],
+          "docstring": "Search for a specific query inside a Google Sheet by name."
+        }
+      },
+      "search_gmail": {
+        "canonical_action": "search_gmail",
+        "aliases": [],
+        "line": 1051,
+        "param_keys_read": [
+          "query",
+          "search",
+          "max_results"
+        ],
+        "called_functions": [
+          "search_gmail_messages"
+        ],
+        "imported_modules": [],
+        "target_signature": {
+          "module": "google_service.py",
+          "line": 908,
+          "is_async": false,
+          "required_args": [
+            "query"
+          ],
+          "optional_args": [
+            "max_results"
+          ],
+          "docstring": "Retrieve and search recent Gmail messages matching query from Google Workspace."
+        }
+      },
+      "search_image": {
+        "canonical_action": "search_image",
+        "aliases": [],
+        "line": 1058,
+        "param_keys_read": [
+          "query"
+        ],
+        "called_functions": [
+          "search_duckduckgo_image"
+        ],
+        "imported_modules": [],
+        "target_signature": {
+          "module": "google_service.py",
+          "line": 834,
+          "is_async": false,
+          "required_args": [
+            "query"
+          ],
+          "optional_args": [],
+          "docstring": "Search DuckDuckGo for an image and return a tagged result for Telegram with retries."
+        }
+      },
+      "upload_to_drive": {
+        "canonical_action": "upload_to_drive",
+        "aliases": [],
+        "line": 1064,
+        "param_keys_read": [
+          "file_path",
+          "filename",
+          "filecontent",
+          "content",
+          "folder_name"
+        ],
+        "called_functions": [
+          "get_system_health_dashboard",
+          "open",
+          "upload_file_to_drive"
+        ],
+        "imported_modules": [
+          "gateway"
+        ],
+        "target_signature": {
+          "module": "google_service.py",
+          "line": 864,
+          "is_async": false,
+          "required_args": [
+            "file_path"
+          ],
+          "optional_args": [
+            "folder_name"
+          ],
+          "docstring": "Uploads a local file directly to a specified folder in the user's Google Drive."
+        }
+      },
+      "post_to_facebook": {
+        "canonical_action": "post_to_facebook",
+        "aliases": [],
+        "line": 1111,
+        "param_keys_read": [
+          "caption",
+          "topic",
+          "image_path",
+          "file_path"
+        ],
+        "called_functions": [
+          "publish_to_facebook_page",
+          "generate_social_post_draft",
+          "append_to_profile_ledger"
+        ],
+        "imported_modules": [
+          "social_media",
+          "memory"
+        ],
+        "target_signature": null
+      },
+      "read_facebook_comments": {
+        "canonical_action": "read_facebook_comments",
+        "aliases": [
+          "get_facebook_comments",
+          "search_facebook_comments"
+        ],
+        "line": 1152,
+        "param_keys_read": [],
+        "called_functions": [
+          "fetch_facebook_recent_comments"
+        ],
+        "imported_modules": [
+          "social_media"
+        ],
+        "target_signature": null
+      },
+      "read_facebook_posts": {
+        "canonical_action": "read_facebook_posts",
+        "aliases": [
+          "get_facebook_posts",
+          "search_facebook_posts"
+        ],
+        "line": 1162,
+        "param_keys_read": [],
+        "called_functions": [
+          "fetch_facebook_recent_posts"
+        ],
+        "imported_modules": [
+          "social_media"
+        ],
+        "target_signature": null
+      },
+      "reply_facebook_comment": {
+        "canonical_action": "reply_facebook_comment",
+        "aliases": [
+          "send_facebook_comment_reply"
+        ],
+        "line": 1172,
+        "param_keys_read": [
+          "comment_id",
+          "message",
+          "reply",
+          "text"
+        ],
+        "called_functions": [
+          "send_facebook_comment_reply"
+        ],
+        "imported_modules": [
+          "social_media"
+        ],
+        "target_signature": null
+      },
+      "crm_query_leads": {
+        "canonical_action": "crm_query_leads",
+        "aliases": [
+          "get_crm_leads"
+        ],
+        "line": 1186,
+        "param_keys_read": [
+          "limit"
+        ],
+        "called_functions": [
+          "get_crm_pipeline_data"
+        ],
+        "imported_modules": [
+          "crm_service"
+        ],
+        "target_signature": null
+      },
+      "crm_book_appointment": {
+        "canonical_action": "crm_book_appointment",
+        "aliases": [
+          "commit_crm_appointment"
+        ],
+        "line": 1203,
+        "param_keys_read": [
+          "lead_id",
+          "date",
+          "date_str",
+          "time",
+          "time_str",
+          "purpose",
+          "notes"
+        ],
+        "called_functions": [
+          "commit_crm_appointment"
+        ],
+        "imported_modules": [
+          "crm_service"
+        ],
+        "target_signature": null
+      },
+      "crm_update_lead": {
+        "canonical_action": "crm_update_lead",
+        "aliases": [
+          "update_lead_funnel"
+        ],
+        "line": 1224,
+        "param_keys_read": [
+          "lead_id",
+          "stage",
+          "funnel_stage",
+          "status",
+          "notes"
+        ],
+        "called_functions": [
+          "update_lead_funnel_stage"
+        ],
+        "imported_modules": [
+          "crm_service"
+        ],
+        "target_signature": null
+      },
+      "system_status": {
+        "canonical_action": "system_status",
+        "aliases": [
+          "system_diagnostics",
+          "memory_stats"
+        ],
+        "line": 1243,
+        "param_keys_read": [],
+        "called_functions": [
+          "get_runtime_stats"
+        ],
+        "imported_modules": [
+          "memory"
+        ],
+        "target_signature": null
+      }
+    },
+    "departments": [
+      {
+        "class": "DepartmentHead",
+        "department": "base",
+        "line": 49,
+        "docstring": "Abstract base for every BABU department.",
+        "methods": [
+          "validate_task",
+          "scope_context",
+          "validate_schema_invariants",
+          "dispatch",
+          "_run_worker",
+          "validate_schema_invbabunts",
+          "compress_result",
+          "compress_result_for_downstream"
+        ],
+        "execution_mode": "llm_worker"
+      },
+      {
+        "class": "ResearchHead",
+        "department": "research",
+        "line": 231,
+        "docstring": "Handles information-gathering tasks: web search, KB lookup, profile.",
+        "methods": [
+          "scope_context",
+          "compress_result_for_downstream"
+        ],
+        "execution_mode": "llm_worker"
+      },
+      {
+        "class": "InformationHead",
+        "department": "information",
+        "line": 326,
+        "docstring": "Handles quick general information retrieval, simple web search, and Wikipedia-style lookups without requiring deep academic-level citations or evidence constraints.",
+        "methods": [
+          "scope_context",
+          "compress_result_for_downstream"
+        ],
+        "execution_mode": "llm_worker"
+      },
+      {
+        "class": "AnalysisHead",
+        "department": "analysis",
+        "line": 414,
+        "docstring": "Analyses data produced by upstream tasks.",
+        "methods": [
+          "scope_context",
+          "compress_result_for_downstream"
+        ],
+        "execution_mode": "llm_worker"
+      },
+      {
+        "class": "WritingHead",
+        "department": "writing",
+        "line": 453,
+        "docstring": "Produces written deliverables from upstream analysis results.",
+        "methods": [
+          "validate_schema_invariants",
+          "scope_context",
+          "_run_worker",
+          "compress_result_for_downstream"
+        ],
+        "execution_mode": "llm_worker"
+      },
+      {
+        "class": "ExecutionHead",
+        "department": "execution",
+        "line": 619,
+        "docstring": "Pure-programmatic execution of Google Workspace actions.",
+        "methods": [
+          "dispatch",
+          "_resolve_params"
+        ],
+        "execution_mode": "programmatic_google_action"
+      },
+      {
+        "class": "PAHead",
+        "department": "pa",
+        "line": 848,
+        "docstring": "Personal-Assistant passthrough head.",
+        "methods": [
+          "dispatch"
+        ],
+        "execution_mode": "passthrough_pa"
+      }
+    ],
+    "worker_functions": {
+      "extract_tokens": {
+        "module": "workers.py",
+        "line": 17,
+        "is_async": false,
+        "required_args": [
+          "res"
+        ],
+        "optional_args": [],
+        "docstring": ""
+      },
+      "run_worker": {
+        "module": "workers.py",
+        "line": 29,
+        "is_async": false,
+        "required_args": [
+          "task",
+          "scoped_context",
+          "llm"
+        ],
+        "optional_args": [],
+        "docstring": "Execute a single task using the provided narrow context."
+      }
+    },
+    "channel_entrypoints": {
+      "private_telegram_commands": [
+        "add_lead",
+        "clear",
+        "crm",
+        "follow_lead",
+        "followups",
+        "goals",
+        "help",
+        "launch",
+        "leads",
+        "model",
+        "pnr",
+        "postnow",
+        "promote",
+        "retire",
+        "seat",
+        "seats",
+        "stats",
+        "train",
+        "trains",
+        "update_lead"
+      ],
+      "public_telegram_commands": [
+        "address",
+        "contact",
+        "help",
+        "services",
+        "start"
+      ],
+      "http_endpoints": [
+        "/",
+        "/api/chat/status",
+        "/api/crm",
+        "/api/crm/",
+        "/api/crm/lead/add",
+        "/api/crm/lead/update",
+        "/api/healthz",
+        "/api/image",
+        "/api/models/switch",
+        "/api/public_chat",
+        "/api/telemetry",
+        "/api/telemetry/",
+        "/chat",
+        "/chat/",
+        "/crm",
+        "/crm/",
+        "/healthz",
+        "/privacy-policy",
+        "/privacy_policy",
+        "/privacy_policy.html",
+        "/webhook/facebook",
+        "/webhook/facebook/"
+      ],
+      "legacy_make_actions": {
+        "send_email": "Send an email via Gmail",
+        "create_event": "Create a Google Calendar event",
+        "log_to_sheet": "Log data to a Google Sheet",
+        "create_doc": "Create a Google Doc",
+        "send_slack": "Send a Slack message",
+        "create_task": "Create a task (Notion / Todoist / Sheets)",
+        "copy_photos_to_drive": "Copy photos/videos from Google Photos to Google Drive",
+        "copy_contacts_to_drive": "Fetch Google Contacts and write them to a Google Sheet in Google Drive",
+        "search_sheet": "Search for a query or name inside a specific Google Sheet (e.g. Contacts)",
+        "search_image": "Search the web for an image of a given topic and return it",
+        "post_to_facebook": "Publish a post (with image and caption) to Facebook Page"
+      }
+    }
+  },
+  "3_implemented_unregistered_tools": {
+    "railway_service": [
+      {
+        "module": "railway_service.py",
+        "line": 789,
+        "is_async": false,
+        "required_args": [
+          "src_query",
+          "dest_query"
+        ],
+        "optional_args": [
+          "date_query"
+        ],
+        "docstring": "Search trains between two stations on a given date.",
+        "name": "search_trains"
+      },
+      {
+        "module": "railway_service.py",
+        "line": 964,
+        "is_async": false,
+        "required_args": [
+          "train_no"
+        ],
+        "optional_args": [
+          "src_query",
+          "dest_query",
+          "date_query",
+          "travel_class",
+          "quota"
+        ],
+        "docstring": "Check seat availability for a specific train, class, and quota.",
+        "name": "check_seat_availability"
+      },
+      {
+        "module": "railway_service.py",
+        "line": 1221,
+        "is_async": false,
+        "required_args": [
+          "pnr_number"
+        ],
+        "optional_args": [],
+        "docstring": "Retrieve live PNR status, passenger list, coach, berth, and charting status.",
+        "name": "get_pnr_status"
+      },
+      {
+        "module": "railway_service.py",
+        "line": 1334,
+        "is_async": false,
+        "required_args": [
+          "pnr_number",
+          "chat_id"
+        ],
+        "optional_args": [
+          "train_no",
+          "train_name",
+          "date_of_journey",
+          "from_stn",
+          "to_stn"
+        ],
+        "docstring": "Register a PNR in SQLite database for automatic background tracking.",
+        "name": "register_tracked_pnr"
+      },
+      {
+        "module": "railway_service.py",
+        "line": 1432,
+        "is_async": false,
+        "required_args": [],
+        "optional_args": [],
+        "docstring": "Check all active PNRs for status updates (e.g. WL -> RAC, RAC -> CNF, Chart Prepared).",
+        "name": "poll_tracked_pnrs"
+      },
+      {
+        "module": "railway_service.py",
+        "line": 1505,
+        "is_async": false,
+        "required_args": [
+          "query"
+        ],
+        "optional_args": [],
+        "docstring": "Check if a user query is a natural language railway request.",
+        "name": "try_handle_railway_natural_query"
+      }
+    ],
+    "services_retrieval": [
+      {
+        "module": "services.py",
+        "line": 454,
+        "is_async": false,
+        "required_args": [],
+        "optional_args": [
+          "date_target",
+          "relative_days"
+        ],
+        "docstring": "Retrieve activity summary from babu_temporal_timeline and execution_ledger for a given date in IST.",
+        "name": "get_daily_activity_summary"
+      },
+      {
+        "module": "services.py",
+        "line": 807,
+        "is_async": false,
+        "required_args": [
+          "query"
+        ],
+        "optional_args": [],
+        "docstring": "Analyze high-frequency questions about user details and return direct factual short-circuits.",
+        "name": "get_profile_fact_answer"
+      },
+      {
+        "module": "services.py",
+        "line": 878,
+        "is_async": false,
+        "required_args": [
+          "query"
+        ],
+        "optional_args": [
+          "bypass_filter"
+        ],
+        "docstring": "Perform a local directory search on L1 (Personal Details/Business), L2 (Family Graph) and L3 (Legacy Memory) to retrieve specific context.",
+        "name": "search_profile"
+      },
+      {
+        "module": "services.py",
+        "line": 1049,
+        "is_async": false,
+        "required_args": [
+          "query"
+        ],
+        "optional_args": [],
+        "docstring": "",
+        "name": "search_knowledge"
+      },
+      {
+        "module": "services.py",
+        "line": 1055,
+        "is_async": false,
+        "required_args": [
+          "query"
+        ],
+        "optional_args": [
+          "max_results"
+        ],
+        "docstring": "",
+        "name": "wikipedia_search"
+      },
+      {
+        "module": "services.py",
+        "line": 1134,
+        "is_async": false,
+        "required_args": [
+          "query"
+        ],
+        "optional_args": [
+          "max_results"
+        ],
+        "docstring": "",
+        "name": "web_search"
+      },
+      {
+        "module": "services.py",
+        "line": 1217,
+        "is_async": false,
+        "required_args": [
+          "query"
+        ],
+        "optional_args": [],
+        "docstring": "Retrieve system memory context directly from database tables using SQL instead of RAG.",
+        "name": "retrieve_system_memory_via_sql"
+      },
+      {
+        "module": "services.py",
+        "line": 1339,
+        "is_async": false,
+        "required_args": [
+          "session_id"
+        ],
+        "optional_args": [
+          "limit"
+        ],
+        "docstring": "",
+        "name": "retrieve_k0_memory"
+      }
+    ],
+    "social_media_ops": [
+      {
+        "module": "social_media.py",
+        "line": 149,
+        "is_async": false,
+        "required_args": [],
+        "optional_args": [
+          "custom_topic",
+          "language"
+        ],
+        "docstring": "Use Groq LLM to generate a caption and matching graphic prompt incorporating real-time India tax and compliance trends in English or Hindi.",
+        "name": "generate_daily_post"
+      },
+      {
+        "module": "social_media.py",
+        "line": 357,
+        "is_async": false,
+        "required_args": [
+          "title",
+          "tips"
+        ],
+        "optional_args": [
+          "background_path",
+          "category"
+        ],
+        "docstring": "Generate a corporate flyer poster in official 4:5 Facebook Feed Ratio (1080x1350).",
+        "name": "generate_pillow_graphic"
+      },
+      {
+        "module": "social_media.py",
+        "line": 610,
+        "is_async": false,
+        "required_args": [],
+        "optional_args": [],
+        "docstring": "Generate a comprehensive multi-service catalog flyer in official 4:5 Facebook Feed Ratio (1080x1350).",
+        "name": "generate_catalog_poster"
+      },
+      {
+        "module": "social_media.py",
+        "line": 724,
+        "is_async": false,
+        "required_args": [
+          "prompt"
+        ],
+        "optional_args": [],
+        "docstring": "Generate a high-quality campaign poster background.",
+        "name": "generate_flux_graphic"
+      },
+      {
+        "module": "social_media.py",
+        "line": 1044,
+        "is_async": false,
+        "required_args": [
+          "sender_id",
+          "message_text"
+        ],
+        "optional_args": [],
+        "docstring": "Send a private reply to a Facebook Messenger user via Meta Graph API.",
+        "name": "send_facebook_messenger_reply"
+      },
+      {
+        "module": "social_media.py",
+        "line": 1313,
+        "is_async": false,
+        "required_args": [
+          "sender_id",
+          "user_text"
+        ],
+        "optional_args": [],
+        "docstring": "Stateful CRM-Driven Conversational Funnel:",
+        "name": "generate_conversational_dm_response"
+      },
+      {
+        "module": "social_media.py",
+        "line": 1588,
+        "is_async": false,
+        "required_args": [
+          "comment_text",
+          "sender_name"
+        ],
+        "optional_args": [],
+        "docstring": "Generate grounded, polite comment reply + mention Messenger DM.",
+        "name": "generate_comment_reply"
+      }
+    ],
+    "crm_ops": [
+      {
+        "module": "crm_service.py",
+        "line": 52,
+        "is_async": false,
+        "required_args": [
+          "service_category"
+        ],
+        "optional_args": [],
+        "docstring": "Return verified, authoritative business facts matching user_profile.json.",
+        "name": "get_selective_knowledge_slice"
+      },
+      {
+        "module": "crm_service.py",
+        "line": 361,
+        "is_async": false,
+        "required_args": [
+          "date_str",
+          "time_str"
+        ],
+        "optional_args": [],
+        "docstring": "Deterministic check against babu_followups to prevent double-booking.",
+        "name": "check_slot_availability"
+      },
+      {
+        "module": "crm_service.py",
+        "line": 986,
+        "is_async": false,
+        "required_args": [
+          "name",
+          "channel",
+          "user_message"
+        ],
+        "optional_args": [
+          "assistant_reply",
+          "contact_info",
+          "source_ref",
+          "notes"
+        ],
+        "docstring": "Ingest or update a business lead in the independent CRM database.",
+        "name": "ingest_lead"
+      },
+      {
+        "module": "crm_service.py",
+        "line": 1134,
+        "is_async": false,
+        "required_args": [],
+        "optional_args": [
+          "limit"
+        ],
+        "docstring": "Retrieve full business pipeline summary, lead counts, and recent prospects.",
+        "name": "get_crm_pipeline_data"
+      },
+      {
+        "module": "crm_service.py",
+        "line": 1232,
+        "is_async": false,
+        "required_args": [],
+        "optional_args": [],
+        "docstring": "Format an executive business briefing for Telegram.",
+        "name": "format_telegram_crm_digest"
+      }
+    ]
+  },
+  "4_legacy_and_phantom_tools": {
+    "phantom_registered_actions": [
+      "bulk_delete",
+      "delete_document",
+      "delete_event",
+      "delete_spreadsheet",
+      "mass_update",
+      "send_slack"
+    ],
+    "legacy_bot_constructs": [
+      "MAKE_ACTIONS (babu/bot.py)",
+      "detect_action (babu/bot.py)"
+    ],
+    "unwired_entrypoints": [
+      "babu/web_api.py (FastAPI superseded by HealthHandler /api/public_chat)",
+      "babu/main.py (stub)"
+    ],
+    "standalone_pdf_scripts": [
+      "babu/generate_pdf.py",
+      "babu/generate_daily_summary_pdf.py",
+      "babu/generate_telemetry_pdf.py"
+    ],
+    "registry_drift": {
+      "planner_only_actions": [],
+      "auditor_only_actions": [],
+      "e0_typo_aliases": []
+    }
+  },
+  "5_external_dependencies": {
+    "environment_variables": {
+      "API_CHAT_TOKEN": {
+        "configured": false,
+        "referenced_in": [
+          "bot.py"
+        ]
+      },
+      "CI": {
+        "configured": false,
+        "referenced_in": [
+          "google_service.py"
+        ]
+      },
+      "DATABASE_URL": {
+        "configured": true,
+        "referenced_in": [
+          "bot.py",
+          "services.py",
+          "sync_supabase_schema.py"
+        ]
+      },
+      "ENABLE_IMMUNE_EMAIL_ALERTS": {
+        "configured": false,
+        "referenced_in": [
+          "memory.py"
+        ]
+      },
+      "FACEBOOK_APP_ID": {
+        "configured": false,
+        "referenced_in": [
+          "social_media.py"
+        ]
+      },
+      "FACEBOOK_APP_SECRET": {
+        "configured": true,
+        "referenced_in": [
+          "bot.py",
+          "social_media.py"
+        ]
+      },
+      "FACEBOOK_PAGE_ACCESS_TOKEN": {
+        "configured": true,
+        "referenced_in": [
+          "gateway.py",
+          "social_media.py"
+        ]
+      },
+      "FACEBOOK_PAGE_ID": {
+        "configured": true,
+        "referenced_in": [
+          "gateway.py",
+          "social_media.py"
+        ]
+      },
+      "FACEBOOK_VERIFY_TOKEN": {
+        "configured": false,
+        "referenced_in": [
+          "bot.py"
+        ]
+      },
+      "FORCE_INTERACTIVE": {
+        "configured": false,
+        "referenced_in": [
+          "google_service.py"
+        ]
+      },
+      "GEMINI_API_KEY": {
+        "configured": true,
+        "referenced_in": [
+          "bot.py",
+          "generate_telemetry_pdf.py",
+          "public_bot.py",
+          "rag_storage.py",
+          "social_media.py"
+        ]
+      },
+      "GOOGLE_CREDENTIALS_JSON": {
+        "configured": true,
+        "referenced_in": [
+          "google_service.py"
+        ]
+      },
+      "GOOGLE_TOKEN_JSON": {
+        "configured": true,
+        "referenced_in": [
+          "google_service.py"
+        ]
+      },
+      "GROQ_API_KEY": {
+        "configured": true,
+        "referenced_in": [
+          "bot.py",
+          "generate_telemetry_pdf.py",
+          "memory.py",
+          "public_bot.py",
+          "social_media.py"
+        ]
+      },
+      "INDIAN_RAILWAYS_API_KEY": {
+        "configured": false,
+        "referenced_in": [
+          "railway_service.py"
+        ]
+      },
+      "NVIDIA_API_KEY": {
+        "configured": true,
+        "referenced_in": [
+          "bot.py",
+          "social_media.py"
+        ]
+      },
+      "OPENAI_API_KEY": {
+        "configured": true,
+        "referenced_in": [
+          "bot.py"
+        ]
+      },
+      "OPENROUTER_API_KEY": {
+        "configured": true,
+        "referenced_in": [
+          "bot.py"
+        ]
+      },
+      "PORT": {
+        "configured": true,
+        "referenced_in": [
+          "bot.py"
+        ]
+      },
+      "PUBLIC_BOT_USERNAME": {
+        "configured": true,
+        "referenced_in": [
+          "bot.py"
+        ]
+      },
+      "RAPIDAPI_KEY": {
+        "configured": false,
+        "referenced_in": [
+          "railway_service.py"
+        ]
+      },
+      "RAPIDAPI_RAIL_HOST": {
+        "configured": false,
+        "referenced_in": [
+          "railway_service.py"
+        ]
+      },
+      "RENDER": {
+        "configured": false,
+        "referenced_in": [
+          "google_service.py"
+        ]
+      },
+      "TAVILY_API_KEY": {
+        "configured": true,
+        "referenced_in": [
+          "services.py"
+        ]
+      },
+      "TELEGRAM_BOT_TOKEN": {
+        "configured": true,
+        "referenced_in": [
+          "bot.py",
+          "crm_service.py",
+          "gateway.py",
+          "google_service.py",
+          "public_bot.py"
+        ]
+      },
+      "TELEGRAM_PUBLIC_BOT_TOKEN": {
+        "configured": true,
+        "referenced_in": [
+          "bot.py",
+          "public_bot.py"
+        ]
+      },
+      "TELEGRAM_USER_CHAT_ID": {
+        "configured": true,
+        "referenced_in": [
+          "bot.py",
+          "crm_service.py",
+          "google_service.py",
+          "public_bot.py"
+        ]
+      },
+      "TESTING": {
+        "configured": false,
+        "referenced_in": [
+          "memory.py"
+        ]
+      }
+    },
+    "google_oauth_files": {
+      "credentials_json_present": true,
+      "token_json_present": true
+    },
+    "awareness_service_registry": [
+      "telegram",
+      "facebook",
+      "email",
+      "google_workspace",
+      "scheduler",
+      "web_search"
+    ]
+  },
+  "6_authorization_and_approval_mappings": [
+    {
+      "action": "bulk_delete",
+      "domains": [],
+      "service_class": "C",
+      "in_e0_boundaries": true,
+      "in_e0_mandatory_approval": true,
+      "in_auditor_supported": false,
+      "in_planner_registry": false,
+      "implemented_in_executor": false,
+      "department_helper_only": false
+    },
+    {
+      "action": "copy_contacts_to_drive",
+      "domains": [],
+      "service_class": "B",
+      "in_e0_boundaries": true,
+      "in_e0_mandatory_approval": true,
+      "in_auditor_supported": false,
+      "in_planner_registry": false,
+      "implemented_in_executor": true,
+      "department_helper_only": false
+    },
+    {
+      "action": "copy_photos_to_drive",
+      "domains": [],
+      "service_class": "B",
+      "in_e0_boundaries": true,
+      "in_e0_mandatory_approval": true,
+      "in_auditor_supported": false,
+      "in_planner_registry": false,
+      "implemented_in_executor": true,
+      "department_helper_only": false
+    },
+    {
+      "action": "create_calendar_event",
+      "domains": [],
+      "service_class": "B",
+      "in_e0_boundaries": true,
+      "in_e0_mandatory_approval": true,
+      "in_auditor_supported": false,
+      "in_planner_registry": false,
+      "implemented_in_executor": true,
+      "department_helper_only": false
+    },
+    {
+      "action": "create_doc",
+      "domains": [],
+      "service_class": "B",
+      "in_e0_boundaries": true,
+      "in_e0_mandatory_approval": true,
+      "in_auditor_supported": false,
+      "in_planner_registry": false,
+      "implemented_in_executor": true,
+      "department_helper_only": false
+    },
+    {
+      "action": "create_event",
+      "domains": [],
+      "service_class": "B",
+      "in_e0_boundaries": true,
+      "in_e0_mandatory_approval": true,
+      "in_auditor_supported": false,
+      "in_planner_registry": false,
+      "implemented_in_executor": true,
+      "department_helper_only": false
+    },
+    {
+      "action": "create_task",
+      "domains": [],
+      "service_class": "B",
+      "in_e0_boundaries": true,
+      "in_e0_mandatory_approval": true,
+      "in_auditor_supported": false,
+      "in_planner_registry": false,
+      "implemented_in_executor": true,
+      "department_helper_only": false
+    },
+    {
+      "action": "crm_book_appointment",
+      "domains": [],
+      "service_class": "B",
+      "in_e0_boundaries": true,
+      "in_e0_mandatory_approval": true,
+      "in_auditor_supported": false,
+      "in_planner_registry": false,
+      "implemented_in_executor": true,
+      "department_helper_only": false
+    },
+    {
+      "action": "crm_query_leads",
+      "domains": [],
+      "service_class": "B",
+      "in_e0_boundaries": true,
+      "in_e0_mandatory_approval": false,
+      "in_auditor_supported": false,
+      "in_planner_registry": false,
+      "implemented_in_executor": true,
+      "department_helper_only": false
+    },
+    {
+      "action": "crm_update_lead",
+      "domains": [],
+      "service_class": "B",
+      "in_e0_boundaries": true,
+      "in_e0_mandatory_approval": true,
+      "in_auditor_supported": false,
+      "in_planner_registry": false,
+      "implemented_in_executor": true,
+      "department_helper_only": false
+    },
+    {
+      "action": "delete_document",
+      "domains": [],
+      "service_class": "C",
+      "in_e0_boundaries": true,
+      "in_e0_mandatory_approval": true,
+      "in_auditor_supported": false,
+      "in_planner_registry": false,
+      "implemented_in_executor": false,
+      "department_helper_only": false
+    },
+    {
+      "action": "delete_event",
+      "domains": [],
+      "service_class": "C",
+      "in_e0_boundaries": true,
+      "in_e0_mandatory_approval": true,
+      "in_auditor_supported": false,
+      "in_planner_registry": false,
+      "implemented_in_executor": false,
+      "department_helper_only": false
+    },
+    {
+      "action": "delete_spreadsheet",
+      "domains": [],
+      "service_class": "C",
+      "in_e0_boundaries": true,
+      "in_e0_mandatory_approval": true,
+      "in_auditor_supported": false,
+      "in_planner_registry": false,
+      "implemented_in_executor": false,
+      "department_helper_only": false
+    },
+    {
+      "action": "generate_image",
+      "domains": [],
+      "service_class": "B",
+      "in_e0_boundaries": true,
+      "in_e0_mandatory_approval": true,
+      "in_auditor_supported": false,
+      "in_planner_registry": false,
+      "implemented_in_executor": true,
+      "department_helper_only": false
+    },
+    {
+      "action": "log_to_sheet",
+      "domains": [],
+      "service_class": "B",
+      "in_e0_boundaries": true,
+      "in_e0_mandatory_approval": true,
+      "in_auditor_supported": false,
+      "in_planner_registry": false,
+      "implemented_in_executor": true,
+      "department_helper_only": false
+    },
+    {
+      "action": "mass_update",
+      "domains": [],
+      "service_class": "B",
+      "in_e0_boundaries": true,
+      "in_e0_mandatory_approval": true,
+      "in_auditor_supported": false,
+      "in_planner_registry": false,
+      "implemented_in_executor": false,
+      "department_helper_only": false
+    },
+    {
+      "action": "memory_stats",
+      "domains": [],
+      "service_class": "B",
+      "in_e0_boundaries": true,
+      "in_e0_mandatory_approval": false,
+      "in_auditor_supported": false,
+      "in_planner_registry": false,
+      "implemented_in_executor": true,
+      "department_helper_only": false
+    },
+    {
+      "action": "post_to_facebook",
+      "domains": [],
+      "service_class": "B",
+      "in_e0_boundaries": true,
+      "in_e0_mandatory_approval": true,
+      "in_auditor_supported": false,
+      "in_planner_registry": false,
+      "implemented_in_executor": true,
+      "department_helper_only": false
+    },
+    {
+      "action": "read_facebook_comments",
+      "domains": [],
+      "service_class": "A",
+      "in_e0_boundaries": true,
+      "in_e0_mandatory_approval": false,
+      "in_auditor_supported": false,
+      "in_planner_registry": false,
+      "implemented_in_executor": true,
+      "department_helper_only": false
+    },
+    {
+      "action": "read_facebook_posts",
+      "domains": [],
+      "service_class": "A",
+      "in_e0_boundaries": true,
+      "in_e0_mandatory_approval": false,
+      "in_auditor_supported": false,
+      "in_planner_registry": false,
+      "implemented_in_executor": true,
+      "department_helper_only": false
+    },
+    {
+      "action": "reply_facebook_comment",
+      "domains": [],
+      "service_class": "B",
+      "in_e0_boundaries": true,
+      "in_e0_mandatory_approval": true,
+      "in_auditor_supported": false,
+      "in_planner_registry": false,
+      "implemented_in_executor": true,
+      "department_helper_only": false
+    },
+    {
+      "action": "search_gmail",
+      "domains": [],
+      "service_class": "A",
+      "in_e0_boundaries": true,
+      "in_e0_mandatory_approval": false,
+      "in_auditor_supported": false,
+      "in_planner_registry": false,
+      "implemented_in_executor": true,
+      "department_helper_only": false
+    },
+    {
+      "action": "search_image",
+      "domains": [],
+      "service_class": "A",
+      "in_e0_boundaries": true,
+      "in_e0_mandatory_approval": false,
+      "in_auditor_supported": false,
+      "in_planner_registry": false,
+      "implemented_in_executor": true,
+      "department_helper_only": false
+    },
+    {
+      "action": "search_sheet",
+      "domains": [],
+      "service_class": "A",
+      "in_e0_boundaries": true,
+      "in_e0_mandatory_approval": false,
+      "in_auditor_supported": false,
+      "in_planner_registry": false,
+      "implemented_in_executor": true,
+      "department_helper_only": false
+    },
+    {
+      "action": "send_email",
+      "domains": [],
+      "service_class": "B",
+      "in_e0_boundaries": true,
+      "in_e0_mandatory_approval": true,
+      "in_auditor_supported": false,
+      "in_planner_registry": false,
+      "implemented_in_executor": true,
+      "department_helper_only": false
+    },
+    {
+      "action": "send_slack",
+      "domains": [],
+      "service_class": "B",
+      "in_e0_boundaries": true,
+      "in_e0_mandatory_approval": false,
+      "in_auditor_supported": false,
+      "in_planner_registry": false,
+      "implemented_in_executor": false,
+      "department_helper_only": false
+    },
+    {
+      "action": "system_diagnostics",
+      "domains": [],
+      "service_class": "B",
+      "in_e0_boundaries": true,
+      "in_e0_mandatory_approval": false,
+      "in_auditor_supported": false,
+      "in_planner_registry": false,
+      "implemented_in_executor": true,
+      "department_helper_only": false
+    },
+    {
+      "action": "system_status",
+      "domains": [],
+      "service_class": "B",
+      "in_e0_boundaries": true,
+      "in_e0_mandatory_approval": false,
+      "in_auditor_supported": false,
+      "in_planner_registry": false,
+      "implemented_in_executor": true,
+      "department_helper_only": false
+    },
+    {
+      "action": "upload_to_drive",
+      "domains": [],
+      "service_class": "B",
+      "in_e0_boundaries": true,
+      "in_e0_mandatory_approval": true,
+      "in_auditor_supported": false,
+      "in_planner_registry": false,
+      "implemented_in_executor": true,
+      "department_helper_only": false
+    }
+  ]
+}

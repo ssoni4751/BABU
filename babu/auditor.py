@@ -17,147 +17,33 @@ try:
     from .memory import get_anti_pattern_rules
     from .google_service import is_google_configured
     from .governance import get_constitution
+    from .capability_registry import (
+        DOMAIN_ACTIONS_REGISTRY,
+        REGISTRY as CAPABILITY_REGISTRY,
+        VALID_DOMAINS,
+        get_allowed_boundaries,
+        get_service_class,
+    )
 except ImportError:
     from task_engine import TaskDTO
     from memory import get_anti_pattern_rules
     from google_service import is_google_configured
     from governance import get_constitution
-DOMAIN_ACTIONS_REGISTRY = {
-    "USER": {
-        "send_email", "search_profile", "search_gmail", "search_sheet", "create_doc", 
-        "create_event", "create_task", "upload_to_drive", "copy_photos_to_drive", 
-        "copy_contacts_to_drive", "delete_document", "delete_spreadsheet", "delete_event"
-    },
-    "SYSTEM": {
-        "system_status", "system_diagnostics", "memory_stats", "model_info", "clear_memory"
-    },
-    "BUSINESS": {
-        "read_facebook_comments", "read_facebook_posts", "reply_facebook_comment", 
-        "post_to_facebook", "generate_image", "crm_query_leads", "crm_book_appointment", 
-        "crm_update_lead", "crm_schedule_followup", "crm_cancel_appointment", "log_to_sheet", "send_slack"
-    }
-}
-
-VALID_DOMAINS = {"USER", "SYSTEM", "BUSINESS"}
-
-
-def get_allowed_boundaries(intent_packet_dict: dict) -> tuple[set[str], set[str]]:
-    """Dynamically resolve allowed departments and allowed actions based on ADR-101 domain authorization."""
-    allowed_depts = intent_packet_dict.get("allowed_departments")
-    raw_actions = intent_packet_dict.get("candidate_actions") or intent_packet_dict.get("allowed_actions")
-
-    if allowed_depts is None:
-        # Fallback to reconstructing from legacy boolean flags for backward compatibility
-        allowed_depts = ["pa"]
-        if intent_packet_dict.get("lookup") or intent_packet_dict.get("websearch"):
-            allowed_depts.extend(["information", "execution"])
-        if intent_packet_dict.get("research"):
-            allowed_depts.extend(["research", "information", "execution"])
-        if intent_packet_dict.get("generate") or intent_packet_dict.get("writer"):
-            allowed_depts.extend(["analysis", "writing"])
-        if intent_packet_dict.get("execute"):
-            allowed_depts.extend(["execution"])
-        allowed_depts = list(dict.fromkeys(allowed_depts))
-
-    if raw_actions is None:
-        if intent_packet_dict.get("execute"):
-            raw_actions = [
-                "send_email", "create_event", "log_to_sheet", "create_doc", 
-                "search_sheet", "copy_photos_to_drive", "copy_contacts_to_drive", 
-                "send_slack", "create_task", "search_image", "search_gmail",
-                "post_to_facebook", "generate_image", "upload_to_drive",
-                "read_facebook_comments", "read_facebook_posts", "reply_facebook_comment",
-                "crm_query_leads", "crm_book_appointment", "crm_update_lead", "crm_schedule_followup"
-            ]
-        else:
-            raw_actions = ["search_sheet", "search_gmail", "read_facebook_comments", "read_facebook_posts"]
-
-    # ADR-101: Derive authorized actions from demand domains
-    domains = intent_packet_dict.get("demand_domains") or intent_packet_dict.get("domains")
-    if isinstance(domains, str):
-        domains = [domains]
-    domain_set = (set(domains) if domains else {"USER"}) & VALID_DOMAINS
-    if not domain_set:
-        domain_set = {"USER"}
-
-    authorized_registry = set()
-    for d in domain_set:
-        authorized_registry.update(DOMAIN_ACTIONS_REGISTRY.get(d, set()))
-    authorized_registry.update({"search_sheet", "search_gmail", "search_image", "web_search", "wikipedia_search"})
-
-    allowed_actions = [act for act in raw_actions if act in authorized_registry]
-
-    allowed_depts_set = set(allowed_depts)
-    allowed_depts_set.add("pa")
-    allowed_depts_set.update({"information", "research", "analysis", "writing", "pa"})
-    return allowed_depts_set, set(allowed_actions)
-
-
-def get_service_class(action: str) -> str:
-    """Classify execution action into Service Class A, B, or C according to V2 Vision Draft."""
-    if not action:
-        return "A"
-    # Class C: Destructive services (Preview -> Approval -> Confirmation -> Execute)
-    class_c = {"delete_document", "delete_spreadsheet", "delete_event", "mass_update", "bulk_delete", "clear_memory", "crm_cancel_appointment"}
-    if action in class_c or any(action.startswith(p) for p in ("delete_", "bulk_delete", "purge_", "drop_")):
-        return "C"
-        
-    # Class A: Read-only services (Auto Approved)
-    class_a = {
-        "search_sheet", "search_gmail", "search_image", "search_profile", "read_document", "list_events",
-        "web_search", "wikipedia_search", "read_facebook_comments", "read_facebook_posts", "get_facebook_posts",
-        "get_facebook_comments", "crm_query_leads", "get_crm_leads", "system_status", "system_diagnostics",
-        "memory_stats", "model_info"
-    }
-    if action in class_a or any(action.startswith(p) for p in ("search_", "read_", "get_", "list_", "fetch_")):
-        return "A"
-        
-    # Default all other external mutating actions to Class B (Preview -> Approval -> Execute)
-    return "B"
+    from capability_registry import (
+        DOMAIN_ACTIONS_REGISTRY,
+        REGISTRY as CAPABILITY_REGISTRY,
+        VALID_DOMAINS,
+        get_allowed_boundaries,
+        get_service_class,
+    )
 
 
 class PreExecutionGatekeeper:
     """Deterministic, rules-based checks. Executes at Layer 5 before task dispatch."""
 
     def __init__(self) -> None:
-        # Supported Google Workspace and Meta/CRM execution actions
-        self.supported_actions = {
-            "send_email",
-            "create_event",
-            "log_to_sheet",
-            "create_doc",
-            "search_sheet",
-            "copy_photos_to_drive",
-            "copy_contacts_to_drive",
-            "send_slack",
-            "create_task",
-            "search_image",
-            "search_gmail",
-            "post_to_facebook",
-            "read_facebook_comments",
-            "read_facebook_posts",
-            "reply_facebook_comment",
-            "generate_image",
-            "upload_to_drive",
-            # CRM Desk Actions
-            "crm_query_leads",
-            "crm_book_appointment",
-            "crm_update_lead",
-            "crm_schedule_followup",
-            "crm_cancel_appointment",
-            # System Diagnostic Actions
-            "system_status",
-            "system_diagnostics",
-            "memory_stats",
-            "model_info",
-            # Class C Destructive actions
-            "delete_document",
-            "delete_spreadsheet",
-            "delete_event",
-            "mass_update",
-            "bulk_delete",
-            "clear_memory"
-        }
+        # Canonical set of supported & planned gated execution actions from CapabilityRegistry
+        self.supported_actions = CAPABILITY_REGISTRY.get_supported_actions(include_planned=True)
 
     def audit(self, task: TaskDTO) -> Tuple[bool, str]:
         """Perform pre-execution validation on a task.

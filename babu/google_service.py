@@ -1006,7 +1006,7 @@ def execute_google_action(action: str, params: dict) -> tuple[bool, str]:
         except Exception as e:
             return False, f"Failed to generate image: {e}"
 
-    elif action == "create_event":
+    elif action in ("create_event", "create_calendar_event"):
         title = params.get("title", "New Event")
         date = params.get("date", datetime.now().strftime("%Y-%m-%d"))
         time = params.get("time", "12:00")
@@ -1192,7 +1192,10 @@ def execute_google_action(action: str, params: dict) -> tuple[bool, str]:
                 from crm_service import get_crm_pipeline_data
             data = get_crm_pipeline_data(limit=limit)
             leads = data.get("leads", [])
-            lead_summary = "\n".join([f"• [{l.get('lead_id')}] {l.get('name')} ({l.get('service_interest')}) - Stage: {l.get('funnel_stage')}" for l in leads])
+            lead_summary = "\n".join(
+                f"• [{l.get('lead_id')}] {l.get('name')} ({l.get('service_category')}) - Stage: {l.get('status')}"
+                for l in leads
+            )
             return True, f"Active Leads ({len(leads)}):\n{lead_summary}" if leads else "No active leads found in CRM."
         except Exception as e:
             return False, f"Failed to query CRM leads: {e}"
